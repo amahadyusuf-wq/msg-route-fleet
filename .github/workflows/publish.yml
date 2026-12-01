@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 concurrency:
@@ -42,8 +42,13 @@ jobs:
             ./gradlew assembleDebug --no-daemon -q
             cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/msg-driver.apk"
           fi
-      - uses: actions/upload-artifact@v4
-        with: { name: msg-driver-apk, path: "${{ runner.temp }}/msg-driver.apk" }
+      - name: Publish the APK as a GitHub release (fixed download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete driver-app --yes --cleanup-tag || true
+          gh release create driver-app "$RUNNER_TEMP/msg-driver.apk" --title "MSG Driver app (Android)" \
+            --notes "Latest MSG Driver app. Install on Android: download, open, allow installing from this source." --latest
 
   publish:
     name: Publish web app
@@ -54,8 +59,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: msg-driver-apk, path: app/download }
       - name: Publish to msg-route-fleet.web.app and update database rules
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
