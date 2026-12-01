@@ -35,6 +35,16 @@ service cloud.firestore {
       allow create: if isAdmin() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
+    // phone-number -> login lookup used on the sign-in screen (single lookups only, no listing)
+    match /logins/{phone} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+    match /tracks/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == myDriver());
+      allow create: if isAdmin() || (signedIn() && request.resource.data.driverId == myDriver());
+      allow update, delete: if isAdmin();
+    }
     match /positions/{driverId} {
       allow read, write: if isAdmin() || (signedIn() && driverId == myDriver());
     }

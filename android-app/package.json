@@ -1,0 +1,17 @@
+{
+  "name": "msg-driver",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MSG Driver app (Android) - wraps the MSG Route & Fleet web app and adds background location tracking",
+  "scripts": {
+    "sync": "rm -rf www && cp -r ../app www && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11",
+    "@capacitor-community/background-geolocation": "1.2.26"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11"
+  }
+}

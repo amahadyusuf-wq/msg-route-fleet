@@ -4,12 +4,13 @@
 //   cloud – Firebase Auth + Firestore (shared live data, secure logins, offline cache)
 (function () {
   const C = window.MSG_CONFIG;
-  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions"];
+  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks"];
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const listeners = [];
   const emit = () => listeners.forEach(f => { try { f(); } catch (e) { console.error(e); } });
-  const driverEmail = id => id.includes("@") ? id.trim().toLowerCase() : id.replace(/\D/g, "") + "@" + (C.DRIVER_LOGIN_DOMAIN || "drivers.msg-route.app");
+  const digits = id => String(id || "").replace(/\D/g, "");
+  const driverEmail = (id, suffix) => id.includes("@") ? id.trim().toLowerCase() : digits(id) + (suffix ? "." + suffix : "") + "@" + (C.DRIVER_LOGIN_DOMAIN || "drivers.msg-route.app");
 
   function seed() {
     const v = [
@@ -36,6 +37,7 @@
       routes: [{ id: "r1", date: t, driverId: "d1", vehicleId: "v1", shopIds: ["s1", "s2", "s3", "s4"] }, { id: "r2", date: t, driverId: "d2", vehicleId: "v2", shopIds: ["s5", "s6", "s7", "s8"] }],
       visits: [{ id: "x1", date: t, time: "08:42", driverId: "d1", shopId: "s1", lat: 9.5613, lng: 44.0662, dist: 14, flagged: false, kind: "sale", sale: 85, collected: 85, currency: "USD", note: "" },
         { id: "x2", date: t, time: "09:15", driverId: "d2", shopId: "s5", lat: 9.5549, lng: 44.0490, dist: 25, flagged: false, kind: "delivery", sale: 140, collected: 100, currency: "USD", note: "Balance next visit" }],
+      tracks: [],
       positions: [{ id: "d1", driverId: "d1", lat: 9.5600, lng: 44.0690, at: Date.now() - 6 * 60000, source: "demo" }, { id: "d2", driverId: "d2", lat: 9.5520, lng: 44.0455, at: Date.now() - 3 * 60000, source: "demo" }]
     };
   }
@@ -69,10 +71,11 @@
       remove(col, id) { db[col] = db[col].filter(x => x.id !== id); changed(); return Promise.resolve(); },
       addVisit(v) { v.id = uid(); db.visits.push(v); const s = db.shops.find(x => x.id === v.shopId);
         if (s) { s.balance[v.currency] = (s.balance[v.currency] || 0) + (+v.sale || 0) - (+v.collected || 0); s.lastVisit = v.date; } changed(); return Promise.resolve(v); },
+      addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
-      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], sample: false }; changed(); },
+      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], sample: false }; changed(); },
       resetDemo() { db = seed(); changed(); },
-      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { ...d, sample: false }; changed(); return Promise.resolve(); },
+      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], ...d, sample: false }; changed(); return Promise.resolve(); },
       isSample: () => !!db.sample,
       // demo "login": pick a role from a list
       signIn: who => Promise.resolve(who === "admin" ? { role: "admin", name: "Office admin" } : { role: "driver", driverId: who, name: (db.drivers.find(d => d.id === who) || {}).name }),
@@ -87,7 +90,7 @@
     const app = firebase.initializeApp(C.FIREBASE);
     const fs = firebase.firestore(), auth = firebase.auth();
     fs.enablePersistence({ synchronizeTabs: true }).catch(() => {}); // offline cache for weak networks
-    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [] };
+    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [] };
     let unsubs = [], profile = null, readyRes;
     const readyP = new Promise(r => readyRes = r);
     const admins = (C.ADMIN_EMAILS || []).map(e => e.toLowerCase());
@@ -105,6 +108,7 @@
         listen("routes", c("routes").where("date", ">=", from));
         listen("visits", c("visits").where("date", ">=", from));
         listen("positions", c("positions"));
+        listen("tracks", c("tracks").where("date", "==", today()));
       } else {
         listen("routes", c("routes").where("driverId", "==", profile.driverId));
         listen("visits", c("visits").where("driverId", "==", profile.driverId));
@@ -130,7 +134,11 @@
           catch (e) { await auth.signOut(); readyRes(); f(null, e); }
         });
       },
-      async signIn(id, pw) { await auth.signInWithEmailAndPassword(driverEmail(id), pw); return null; },
+      async signIn(id, pw) {
+        let email = driverEmail(id);
+        if (!id.includes("@")) { try { const l = await fs.collection("logins").doc(digits(id)).get(); if (l.exists && l.data().email) email = l.data().email; } catch (e) {} }
+        await auth.signInWithEmailAndPassword(email, pw); return null;
+      },
       signOut: () => auth.signOut(),
       upsert(col, obj) {
         const id = obj.id || fs.collection(col).doc().id; obj = { ...obj, id };
@@ -146,19 +154,28 @@
         return b.commit().then(() => v);
       },
       setPosition(p) { fs.collection("positions").doc(p.driverId).set(clean(p)).catch(() => {}); },
+      addTrackPoint(p) { fs.collection("tracks").add(clean(p)).catch(() => {}); },
       async importJSON(txt) {
         const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file");
         const ops = []; ["vehicles", "drivers", "shops", "routes", "visits"].forEach(col => (d[col] || []).forEach(o => ops.push([col, o])));
         for (let i = 0; i < ops.length; i += 400) { const b = fs.batch(); ops.slice(i, i + 400).forEach(([col, o]) => b.set(fs.collection(col).doc(o.id || fs.collection(col).doc().id), clean(o))); await b.commit(); }
       },
       clearSample() {}, resetDemo() {}, isSample: () => false,
-      // create a phone/email + password login for a driver without signing the admin out
-      async createDriverLogin(login, password, driverId, name) {
+      // Create (or reset) a driver's phone + PIN login without signing the admin out.
+      // A reset makes a fresh login and retires the old one, so no server is needed.
+      async createDriverLogin(phone, pin, driverId, name, oldUid) {
+        const d = digits(phone); if (!d) throw new Error("No phone number");
+        const prev = await fs.collection("logins").doc(d).get();
+        const email = driverEmail(d, prev.exists ? Date.now().toString(36) : "");
         const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
-        const cred = await sec.auth().createUserWithEmailAndPassword(driverEmail(login), password);
-        await fs.collection("users").doc(cred.user.uid).set({ role: "driver", driverId, name, login: driverEmail(login) });
+        const cred = await sec.auth().createUserWithEmailAndPassword(email, pin);
+        await fs.collection("users").doc(cred.user.uid).set({ role: "driver", driverId, name, login: d });
+        await fs.collection("logins").doc(d).set({ email, driverId });
+        const old = oldUid || (prev.exists ? prev.data().uid : null);
+        if (old && old !== cred.user.uid) await fs.collection("users").doc(old).delete().catch(() => {});
+        await fs.collection("logins").doc(d).set({ email, driverId, uid: cred.user.uid });
         await sec.auth().signOut();
-        return driverEmail(login);
+        return { phone: d, uid: cred.user.uid };
       }
     });
   }

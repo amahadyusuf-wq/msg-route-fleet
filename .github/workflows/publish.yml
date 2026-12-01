@@ -1,0 +1,71 @@
+name: Build driver app and publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: publish
+  cancel-in-progress: true
+jobs:
+  apk:
+    name: Build MSG Driver APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Prepare web files and Android project
+        working-directory: android-app
+        run: |
+          npm ci --no-audit --no-fund
+          rm -rf www && cp -r ../app www
+          npx cap sync android
+      - name: Build APK
+        working-directory: android-app/android
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/msg.jks"
+            export MSG_KEYSTORE_FILE="$RUNNER_TEMP/msg.jks"
+            ./gradlew assembleRelease --no-daemon -q
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/msg-driver.apk"
+          else
+            echo "::warning::ANDROID_KEYSTORE secret not set - building a test-signed APK"
+            ./gradlew assembleDebug --no-daemon -q
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/msg-driver.apk"
+          fi
+      - uses: actions/upload-artifact@v4
+        with: { name: msg-driver-apk, path: "${{ runner.temp }}/msg-driver.apk" }
+
+  publish:
+    name: Publish web app
+    needs: apk
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: msg-driver-apk, path: app/download }
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: app }
+      - id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Also publish to msg-route-fleet.web.app (when the Firebase secret is set)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        if: ${{ env.FIREBASE_SERVICE_ACCOUNT != '' }}
+        run: |
+          echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@13 deploy --only hosting,firestore:rules --project msg-route-fleet --non-interactive

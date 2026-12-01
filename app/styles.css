@@ -84,3 +84,10 @@ details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;fo
 .err{background:#fdecea;color:var(--red);padding:8px 10px;border-radius:8px;font-size:14px;margin:0}
 #cloudLogin,#demoLogin{display:grid;gap:12px}#cloudLogin label,#demoLogin label{display:grid;gap:6px;font-weight:600}
 .fs{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:8px}.fs legend{font-weight:700;font-size:13px;padding:0 4px}
+.login-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.lang{white-space:nowrap}.top .lang{color:#fff;border-color:#ffffff40}
+a.dl{color:var(--teal);font-weight:600;text-align:center;text-decoration:none}
+#loginErr{margin-top:-4px}
+.legend .trail{width:14px;height:0;border-top:3px dashed #1f6feb;display:inline-block}
+.drvpin.old span{background:#8a99a8}
+code{font-size:12px;overflow-wrap:anywhere}

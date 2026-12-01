@@ -1,0 +1,6 @@
+{
+  "appId": "com.msggroup.driver",
+  "appName": "MSG Driver",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}
