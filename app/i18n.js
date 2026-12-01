@@ -223,6 +223,10 @@
     "Location set (±{n} m)": "Goobta waa la dhigay (±{n} mitir)",
     "Location permission refused": "Oggolaanshaha goobta waa la diiday",
     "This phone's browser cannot share location": "Browser-ka taleefankani ma wadaagi karo goobta",
+    "Location is off": "Goobta (location) way damsan tahay",
+    "Turn on location (GPS) to continue working. The office can see that your location is off.": "Shid goobta (GPS) si aad shaqada u sii wadato. Xafiisku wuu arkayaa in goobtaadu damsan tahay.",
+    "Turn on location": "Shid goobta",
+    "Location off since {t}": "Goobtu way damsanayd tan iyo {t}",
     "Sharing your location with the office during work.": "Goobtaada ayaa xafiiska loola wadaagayaa inta shaqadu socoto."
   };
   let lang = "en", chosen = false;

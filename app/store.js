@@ -72,6 +72,7 @@
       addVisit(v) { v.id = uid(); db.visits.push(v); const s = db.shops.find(x => x.id === v.shopId);
         if (s) { s.balance[v.currency] = (s.balance[v.currency] || 0) + (+v.sale || 0) - (+v.collected || 0); s.lastVisit = v.date; } changed(); return Promise.resolve(v); },
       addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
+      setPositionStatus(driverId, f) { const x = db.positions.find(p => p.driverId === driverId); if (x) Object.assign(x, f); else db.positions.push({ id: driverId, driverId, at: Date.now(), ...f }); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
       clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], sample: false }; changed(); },
       resetDemo() { db = seed(); changed(); },
@@ -154,6 +155,7 @@
         return b.commit().then(() => v);
       },
       setPosition(p) { fs.collection("positions").doc(p.driverId).set(clean(p)).catch(() => {}); },
+      setPositionStatus(driverId, f) { fs.collection("positions").doc(driverId).set({ driverId, ...f }, { merge: true }).catch(() => {}); },
       addTrackPoint(p) { fs.collection("tracks").add(clean(p)).catch(() => {}); },
       async importJSON(txt) {
         const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file");

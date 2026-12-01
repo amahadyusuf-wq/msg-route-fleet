@@ -91,3 +91,8 @@ a.dl{color:var(--teal);font-weight:600;text-align:center;text-decoration:none}
 .legend .trail{width:14px;height:0;border-top:3px dashed #1f6feb;display:inline-block}
 .drvpin.old span{background:#8a99a8}
 code{font-size:12px;overflow-wrap:anywhere}
+.block{position:fixed;inset:0;z-index:900;background:#23262bf2;display:grid;place-items:center;padding:20px}
+.block>div{background:#fff;border-radius:16px;padding:22px;max-width:380px;text-align:center;border-top:6px solid var(--red)}
+.block b{font-size:20px;color:var(--red)}.block p{color:var(--ink);margin:10px 0 16px}
+.offtag{color:var(--red);font-weight:700}
+.drvpin.off span{background:var(--red)}

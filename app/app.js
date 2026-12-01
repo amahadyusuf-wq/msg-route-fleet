@@ -92,47 +92,74 @@ const fmtTot = (tt, k) => C.CURRENCIES.filter(c => tt[c][k]).map(c => money(tt[c
 const balTotal = () => C.CURRENCIES.map(c => ({ c, v: sumBy(S.all("shops"), s => (s.balance || {})[c]) })).filter(x => x.v).map(x => money(x.v, x.c)).join(" + ") || "$0";
 const bal = s => (s.balance || {});
 const owes = s => (bal(s).USD || 0) > 0 || (bal(s).SLSH || 0) > 0;
+const seen = p => !p ? "—" : p.status === "off" ? `<span class="offtag">${t("Location off since {t}", { t: new Date(p.offSince || p.at).toTimeString().slice(0, 5) })}</span>` : esc(ago(p.at));
 const balText = s => money(bal(s).USD, "USD") + (bal(s).SLSH ? " + " + money(bal(s).SLSH, "SLSH") : "");
 
 /* ---------- TRACKING ---------- */
 // Native app: background location (keeps running with screen off / during calls). Browser: only while the page is open.
 const Track = (() => {
-  let watchId = null, nativeId = null, lastPos = 0, lastPoint = 0;
+  let watchId = null, nativeId = null, lastPos = 0, lastPoint = 0, lastFix = 0, status = "ok", dog = null;
   const POS_MS = (C.TRACK_POSITION_SECONDS || 60) * 1000, POINT_MS = (C.TRACK_HISTORY_SECONDS || 300) * 1000;
+  const BG = () => window.Capacitor.registerPlugin("BackgroundGeolocation");
+  function setStatus(s) {
+    if (s === status) return;
+    status = s;
+    if (user && user.role === "driver") S.setPositionStatus(user.id, s === "off" ? { status: "off", offSince: Date.now() } : { status: "ok", offSince: null });
+    user && view && VIEWS[view]();
+  }
   function onLoc(lat, lng, acc) {
     if (!user || user.role !== "driver") return;
-    const now = Date.now();
-    if (now - lastPos >= POS_MS) { lastPos = now; S.setPosition({ driverId: user.id, lat, lng, acc: Math.round(acc || 0), at: now, source: NATIVE ? "app" : "phone" }); }
+    const now = Date.now(); lastFix = now;
+    if (status !== "ok") { status = "ok"; lastPos = 0; user && view && VIEWS[view](); }
+    if (now - lastPos >= POS_MS) { lastPos = now; S.setPosition({ driverId: user.id, lat, lng, acc: Math.round(acc || 0), at: now, status: "ok", offSince: null, source: NATIVE ? "app" : "phone" }); }
     if (now - lastPoint >= POINT_MS) { lastPoint = now; S.addTrackPoint({ driverId: user.id, date: S.today(), at: now, lat, lng }); }
+  }
+  // Every 30 s: if no location has arrived for 2.5 min, ask the phone directly; if it cannot give one, location is off.
+  function watchdog() {
+    if (!on() || Date.now() - lastFix < 150000) return;
+    if (!navigator.geolocation) return setStatus("off");
+    navigator.geolocation.getCurrentPosition(p => onLoc(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+      err => setStatus(err.code === 3 ? status : "off"), { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 });
   }
   async function start() {
     if (on()) return;
+    lastPos = 0; lastPoint = 0; lastFix = Date.now();
     if (NATIVE) {
       try {
-        const BG = window.Capacitor.registerPlugin("BackgroundGeolocation");
-        nativeId = await BG.addWatcher({ backgroundTitle: "MSG Route & Fleet", backgroundMessage: t("Sharing your location with the office during work."), requestPermissions: true, stale: false, distanceFilter: 25 },
-          (loc, err) => { if (err) { if (err.code === "NOT_AUTHORIZED") toast(t("Location permission refused")); return; } onLoc(loc.latitude, loc.longitude, loc.accuracy); });
-      } catch (e) { toast(t("Location permission refused")); nativeId = null; }
+        nativeId = await BG().addWatcher({ backgroundTitle: "MSG Route & Fleet", backgroundMessage: t("Sharing your location with the office during work."), requestPermissions: true, stale: false, distanceFilter: 25 },
+          (loc, err) => { if (err) { setStatus("off"); return; } onLoc(loc.latitude, loc.longitude, loc.accuracy); });
+      } catch (e) { nativeId = null; setStatus("off"); }
     } else {
       if (!navigator.geolocation) return toast(t("This phone's browser cannot share location"));
       watchId = navigator.geolocation.watchPosition(p => onLoc(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
-        () => { toast(t("Location permission refused")); stop(); user && VIEWS[view](); }, { enableHighAccuracy: true, maximumAge: 20000 });
+        err => { if (err.code === 1) { toast(t("Location permission refused")); setStatus("off"); } }, { enableHighAccuracy: true, maximumAge: 20000 });
     }
-    lastPos = 0; lastPoint = 0; user && view && VIEWS[view]();
+    clearInterval(dog); dog = setInterval(watchdog, 30000);
+    user && view && VIEWS[view]();
   }
   function stop() {
+    clearInterval(dog); dog = null;
     if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
-    if (nativeId != null) { try { window.Capacitor.registerPlugin("BackgroundGeolocation").removeWatcher({ id: nativeId }); } catch (e) {} nativeId = null; }
+    if (nativeId != null) { try { BG().removeWatcher({ id: nativeId }); } catch (e) {} nativeId = null; }
+    status = "ok";
+  }
+  async function fix() {
+    if (NATIVE) { try { await BG().openSettings(); } catch (e) {} }
+    if (NATIVE && nativeId == null) { await start(); return; }
+    lastFix = 0; watchdog();
   }
   const on = () => watchId != null || nativeId != null;
-  return { start, stop, on };
+  return { start, stop, on, fix, off: () => on() && status === "off" };
 })();
+// Shown over the driver's screens while location is off: work cannot continue until it is back on.
+const offBlock = () => Track.off() ? `<div class="block"><div><b>${t("Location is off")}</b><p>${t("Turn on location (GPS) to continue working. The office can see that your location is off.")}</p>
+  <button class="btn primary wide" data-act="fixloc">${t("Turn on location")}</button></div></div>` : "";
 
 /* ---------- MAP ---------- */
 let layers = null;
 function mapView() {
   const isAdmin = user.role === "admin";
-  $("#main").innerHTML = `
+  $("#main").innerHTML = (isAdmin ? "" : offBlock()) + `
   <div class="mapwrap">
     <div id="map"></div>
     <aside class="side">
@@ -148,7 +175,7 @@ function mapView() {
   layers = L.layerGroup().addTo(map);
   map.on("click", e => { if (addMode && isAdmin) { addMode = false; shopForm({ lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6) }); mapView(); } });
   drawMapLayers();
-  const pts = S.all("shops").map(s => [s.lat, s.lng]).concat(S.all("positions").map(p => [p.lat, p.lng]));
+  const pts = S.all("shops").map(s => [s.lat, s.lng]).concat(S.all("positions").filter(p => p.lat != null).map(p => [p.lat, p.lng]));
   if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
 }
 function drawMapLayers() {
@@ -168,14 +195,15 @@ function drawMapLayers() {
   S.all("positions").filter(p => !mine || p.driverId === user.id).forEach(p => {
     const d = S.get("drivers", p.driverId); if (!d) return;
     const v = S.get("vehicles", ((S.routeFor(d.id) || {}).vehicleId) || d.vehicleId), old = Date.now() - p.at > 15 * 60000;
-    L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "drvpin" + (old ? " old" : ""), html: `<span>${esc(d.name.split(" ")[0])}</span>`, iconSize: null }) })
-      .bindPopup(`<b>${esc(d.name)}</b><br>${v ? esc(v.plate) : t("No vehicle")}<br>${t("Updated")} ${esc(ago(p.at))}`).addTo(layers);
+    if (p.lat == null) return;
+    L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "drvpin" + (p.status === "off" ? " off" : old ? " old" : ""), html: `<span>${esc(d.name.split(" ")[0])}</span>`, iconSize: null }) })
+      .bindPopup(`<b>${esc(d.name)}</b><br>${v ? esc(v.plate) : t("No vehicle")}<br>${p.status === "off" ? seen(p) : t("Updated") + " " + esc(ago(p.at))}`).addTo(layers);
   });
   const list = $("#drvList");
   if (list) list.innerHTML = S.all("drivers").filter(d => !mine || d.id === user.id).map(d => {
     const p = S.all("positions").find(x => x.driverId === d.id), r = S.routeFor(d.id);
     const done = r ? (r.shopIds || []).filter(id => visitsOn(today).some(v => v.shopId === id && v.driverId === d.id)).length : 0;
-    return `<div class="drv"><b>${esc(d.name)}</b><small>${r ? t("{a}/{b} shops", { a: done, b: (r.shopIds || []).length }) : t("No route today")} · ${p ? esc(ago(p.at)) : t("no position")}</small>
+    return `<div class="drv"><b>${esc(d.name)}</b><small>${r ? t("{a}/{b} shops", { a: done, b: (r.shopIds || []).length }) : t("No route today")} · ${p ? seen(p) : t("no position")}</small>
       ${p ? `<button class="btn ghost sm" data-act="focus" data-lat="${p.lat}" data-lng="${p.lng}">${t("Show")}</button>` : ""}</div>`;
   }).join("") || `<p class="muted small">${t("No drivers yet.")}</p>`;
 }
@@ -203,7 +231,7 @@ function todayView() {
       const r = routes.find(x => x.driverId === d.id), dv = vs.filter(v => v.driverId === d.id), dt = totals(dv), p = S.all("positions").find(x => x.driverId === d.id);
       const v = S.get("vehicles", (r && r.vehicleId) || d.vehicleId);
       return `<tr><td><b>${esc(d.name)}</b></td><td>${v ? esc(v.plate) : "—"}</td><td>${r ? t("{a} of {b}", { a: (r.shopIds || []).filter(id => dv.some(x => x.shopId === id)).length, b: (r.shopIds || []).length }) : t("No route")}</td>
-      <td class="num">${esc(fmtTot(dt, "sale"))}</td><td class="num">${esc(fmtTot(dt, "col"))}</td><td>${p ? esc(ago(p.at)) : "—"}</td></tr>`;
+      <td class="num">${esc(fmtTot(dt, "sale"))}</td><td class="num">${esc(fmtTot(dt, "col"))}</td><td>${seen(p)}</td></tr>`;
     }).join("")}</tbody></table>
     <div class="two">
       <div><h2>${t("Not yet visited")} <span class="count">${missed.length}</span></h2>
@@ -415,13 +443,13 @@ function confirmBox(msg, onYes) {
 function myRouteView() {
   const r = S.routeFor(user.id), ids = (r && r.shopIds) || [], vs = visitsOn(S.today()).filter(v => v.driverId === user.id);
   const v = S.get("vehicles", (r && r.vehicleId) || (S.get("drivers", user.id) || {}).vehicleId), tt = totals(vs), on = Track.on();
-  $("#main").innerHTML = `
+  $("#main").innerHTML = offBlock() + `
   <div class="page narrow">
     <h1>${t("My route today")}</h1>
     <p class="muted">${v ? t("Vehicle") + " " + esc(v.plate) + " · " : ""}${r ? t("{n} shops", { n: ids.length }) : t("No route assigned yet. Contact the office.")}</p>
     <div class="share ${on ? "on" : ""}"><div><b>${on ? t("Location sharing is on") : t("Location sharing is off")}</b>
       <small>${NATIVE ? t("Keep this on during work. It keeps working when the screen is off.") : t("Works only while this page is open. Install the MSG Driver app for all-day tracking.")}</small></div>
-      <button class="btn ${on ? "" : "primary"}" data-act="share">${on ? t("Stop") : t("Start")}</button></div>
+      ${NATIVE && on ? "" : `<button class="btn ${on ? "" : "primary"}" data-act="share">${on ? t("Stop") : t("Start")}</button>`}</div>
     ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Driver app (Android)")}</a></p>` : ""}
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div></div>
@@ -442,6 +470,7 @@ function getPos() {
   });
 }
 async function checkIn(shopId) {
+  if (Track.off()) return VIEWS[view]();
   const s = S.get("shops", shopId);
   modal(`<p>${t("Getting your location…")}</p>`);
   const p = await getPos();
@@ -499,6 +528,7 @@ document.addEventListener("click", async e => {
     case "clear": confirmBox(t("Remove all sample shops, drivers, vehicles and visits?"), () => { S.clearSample(); toast(t("Data cleared")); }); break;
     case "reset": confirmBox(t("Replace all current data with the sample data?"), () => { S.resetDemo(); toast(t("Sample data loaded")); }); break;
     case "checkin": checkIn(id); break;
+    case "fixloc": await Track.fix(); break;
     case "share": Track.on() ? Track.stop() : await Track.start(); VIEWS[view](); break;
   }
 });
