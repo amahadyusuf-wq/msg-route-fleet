@@ -2,7 +2,14 @@
 // Leave FIREBASE = null to run in demo mode (data saved in this browser only).
 // After creating the Firebase project, paste its web config here to switch to the shared cloud database.
 window.MSG_CONFIG = {
-  FIREBASE: null,
+  FIREBASE: {
+    apiKey: "AIzaSyBWwcLdVVrnDjqTKqyX0kwf8mBL1BMQU3c",
+    authDomain: "msg-route-fleet.firebaseapp.com",
+    projectId: "msg-route-fleet",
+    storageBucket: "msg-route-fleet.firebasestorage.app",
+    messagingSenderId: "975369526752",
+    appId: "1:975369526752:web:5e00054f4c75306456df85"
+  },
   // Email addresses that are always office admins (must match firestore.rules)
   ADMIN_EMAILS: ["amahad.yusuf@gmail.com"],
   // Drivers sign in with their phone number; it is turned into <digits>@this-domain behind the scenes
