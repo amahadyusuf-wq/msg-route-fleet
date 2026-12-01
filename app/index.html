@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MSG Route & Fleet</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#23262b">
+</head>
+<body>
+<!-- LOGIN -->
+<section id="login" class="login">
+  <div class="login-card">
+    <div class="brand"><span class="logo">MSG</span><div><b>MSG Route &amp; Fleet</b><small>Office · Shops · Drivers · Vehicles</small></div></div>
+    <div id="demoLogin" hidden>
+      <p class="muted">Demo mode: data is saved in this browser only.</p>
+      <label>Sign in as <select id="loginAs"></select></label>
+      <button id="loginBtn" class="btn primary wide">Enter</button>
+    </div>
+    <form id="cloudLogin" hidden>
+      <label>Phone number or email<input id="loginId" autocomplete="username" required></label>
+      <label>Password<input id="loginPw" type="password" autocomplete="current-password" required></label>
+      <p id="loginErr" class="err" hidden></p>
+      <button class="btn primary wide">Sign in</button>
+      <p class="muted small">Drivers: use the phone number and password given by the office.</p>
+    </form>
+  </div>
+</section>
+
+<!-- APP -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand"><span class="logo">MSG</span><b>Route &amp; Fleet</b></div>
+    <nav id="nav"></nav>
+    <div class="who"><span id="whoName"></span><button id="logout" class="btn ghost sm">Sign out</button></div>
+  </header>
+  <main id="main"></main>
+</div>
+
+<!-- MODAL -->
+<div id="modal" class="modal" hidden><div class="sheet"><div id="modalBody"></div></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="config.js"></script>
+<script>
+if (window.MSG_CONFIG.FIREBASE) {
+  var v = "10.12.2", b = "https://www.gstatic.com/firebasejs/" + v + "/firebase-";
+  document.write('<script src="' + b + 'app-compat.js"><\/script><script src="' + b + 'auth-compat.js"><\/script><script src="' + b + 'firestore-compat.js"><\/script>');
+}
+</script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

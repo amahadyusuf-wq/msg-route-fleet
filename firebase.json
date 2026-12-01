@@ -1,0 +1,4 @@
+{
+  "hosting": { "public": "app", "ignore": ["**/.*"], "headers": [{ "source": "**/*.@(js|css)", "headers": [{ "key": "Cache-Control", "value": "max-age=300" }] }] },
+  "firestore": { "rules": "firestore.rules" }
+}

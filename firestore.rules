@@ -1,0 +1,42 @@
+rules_version = '2';
+// MSG Route & Fleet — security rules
+// Office admins: full access. Drivers: read shops/drivers/vehicles, their own routes, visits and position;
+// they may add their own visits and update only a shop's balance / lastVisit (done automatically with each visit).
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function hasProfile() { return exists(/databases/$(db)/documents/users/$(request.auth.uid)); }
+    function profile() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() {
+      return signedIn() && (
+        request.auth.token.email in ['amahad.yusuf@gmail.com']          // keep in sync with ADMIN_EMAILS in app/config.js
+        || (hasProfile() && profile().role == 'admin'));
+    }
+    function myDriver() { return hasProfile() ? profile().driverId : ''; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+    match /shops/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'lastVisit']));
+    }
+    match /drivers/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /vehicles/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /routes/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == myDriver());
+      allow write: if isAdmin();
+    }
+    match /visits/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.driverId == myDriver());
+      allow create: if isAdmin() || (signedIn() && request.resource.data.driverId == myDriver());
+      allow update, delete: if isAdmin();
+    }
+    match /positions/{driverId} {
+      allow read, write: if isAdmin() || (signedIn() && driverId == myDriver());
+    }
+  }
+}
