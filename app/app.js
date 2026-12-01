@@ -357,7 +357,7 @@ function myRouteView() {
     <ol class="stops">${(r?.shopIds || []).map(id => {
       const s = S.get("shops", id); if (!s) return "";
       const done = vs.filter(x => x.shopId === id);
-      return `<li class="${done.length ? "done" : ""}"><div><b>${esc(s.name)}</b><small>${esc(s.owner)} · ${esc(s.phone)} · owes ${esc(money(s.balance.USD, "USD"))}</small>
+      return `<li class="${done.length ? "done" : ""}"><div><b>${esc(s.name)}</b><small>${[s.owner, s.phone, "owes " + money(s.balance.USD, "USD")].filter(Boolean).map(esc).join(" · ")}</small>
         ${done.map(x => `<small class="ok">✓ ${esc(x.time)} ${esc(x.kind)} ${esc(money(x.sale, x.currency))}, collected ${esc(money(x.collected, x.currency))}</small>`).join("")}</div>
         <div class="stop-act"><a class="btn ghost sm" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Directions</a>
         <button class="btn ${done.length ? "" : "primary"} sm" data-act="checkin" data-id="${esc(id)}">${done.length ? "Add entry" : "Check in"}</button></div></li>`;
