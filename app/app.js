@@ -108,7 +108,7 @@ const balText = s => money(bal(s).USD, "USD") + (bal(s).SLSH ? " + " + money(bal
 /* ---------- TRACKING ---------- */
 // Native app: background location (keeps running with screen off / during calls). Browser: only while the page is open.
 const Track = (() => {
-  let watchId = null, nativeId = null, lastPos = 0, lastPoint = 0, lastFix = 0, status = "ok", dog = null;
+  let watchId = null, nativeId = null, lastPos = 0, lastPoint = 0, lastFix = 0, status = "ok", dog = null, latest = null;
   const POS_MS = (C.TRACK_POSITION_SECONDS || 60) * 1000, POINT_MS = (C.TRACK_HISTORY_SECONDS || 300) * 1000;
   const BG = () => window.Capacitor.registerPlugin("BackgroundGeolocation");
   function setStatus(s) {
@@ -119,7 +119,7 @@ const Track = (() => {
   }
   function onLoc(lat, lng, acc) {
     if (!user || user.role !== "driver") return;
-    const now = Date.now(); lastFix = now;
+    const now = Date.now(); lastFix = now; latest = { lat, lng, acc, at: now };
     if (status !== "ok") { status = "ok"; lastPos = 0; user && view && VIEWS[view](); }
     if (now - lastPos >= POS_MS) { lastPos = now; S.setPosition({ driverId: user.id, lat, lng, acc: Math.round(acc || 0), at: now, status: "ok", offSince: null, source: NATIVE ? "app" : "phone" }); }
     if (now - lastPoint >= POINT_MS) { lastPoint = now; S.addTrackPoint({ driverId: user.id, date: S.today(), at: now, lat, lng }); }
@@ -159,7 +159,7 @@ const Track = (() => {
     lastFix = 0; watchdog();
   }
   const on = () => watchId != null || nativeId != null;
-  return { start, stop, on, fix, off: () => on() && status === "off" };
+  return { start, stop, on, fix, off: () => on() && status === "off", latest: (ms = 20000) => latest && Date.now() - latest.at < ms ? latest : null };
 })();
 // Shown over the driver's screens while location is off: work cannot continue until it is back on.
 const offBlock = () => Track.off() ? `<div class="block"><div><b>${t("Location is off")}</b><p>${t("Turn on location (GPS) to continue working. The office can see that your location is off.")}</p>
@@ -608,11 +608,13 @@ function getPos(maxAge = 30000) {
     navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => res(null), { enableHighAccuracy: true, timeout: 12000, maximumAge: maxAge });
   });
 }
+// best current position: a fresh tracking fix (last 20 s), else a new reading, else a recent cached one
+async function freshPos() { return Track.latest() || await getPos(0) || await getPos(60000); }
 async function checkIn(shopId) {
   if (Track.off()) return VIEWS[view]();
   const s = S.get("shops", shopId);
   modal(`<p>${t("Getting your location…")}</p>`);
-  const p = await getPos(0);
+  const p = await freshPos();
   const noLoc = !hasLoc(s), acc = C.LOC_ACCURACY_M || 50, weak = noLoc && p && (p.acc || 0) > acc;
   const setsLoc = noLoc && !!p && !weak;
   if (setsLoc) S.upsert("shops", { id: s.id, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6), locBy: user.id, locAt: Date.now() });

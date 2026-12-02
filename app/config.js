@@ -25,10 +25,10 @@ window.MSG_CONFIG = {
   CURRENCIES: ["USD", "SLSH"],
   LOC_ACCURACY_M: 50,               // a driver can save a shop's location only when the phone's GPS is this accurate
   // Hargeisa route zones: two sides of the city, divided by Road No. 1 (Waddada 1aad)
-  ZONES: ["North of Road 1", "South of Road 1"],
+  ZONES: ["Daanta Waqooyi (North of Road 1)", "Daanta Koonfureed (South of Road 1)"],
   ZONE_AREAS: {
-    "North of Road 1": "Shops on the north side of Road No. 1 (Waddada 1aad)",
-    "South of Road 1": "Shops on the south side of Road No. 1 (Waddada 1aad)"
+    "Daanta Waqooyi (North of Road 1)": "Dukaamada ka xiga waqooyiga Waddada 1aad – shops north of Road No. 1",
+    "Daanta Koonfureed (South of Road 1)": "Dukaamada ka xiga koonfurta Waddada 1aad – shops south of Road No. 1"
   },
   PHOTO_MAX_PX: 720,                // visit photos are shrunk to this size (about 50 KB each)
   PHOTO_KEEP_DAYS: 120              // photos older than this are removed automatically to stay in the free tier
