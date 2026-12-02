@@ -22,6 +22,11 @@
   }
   const TITLE = { daily: "Daily report", weekly: "Weekly report", monthly: "Monthly report", custom: "Activity report" };
 
+  // a location gap is more than 20 minutes without a position, not counting the midday break (12:00–16:00 by default)
+  function gapsOutsideBreak(a, b, day, d) {
+    const at = t => Date.parse(`${day}T${t}:00+03:00`), bs = at(d.breakFrom || "12:00"), be = at(d.breakTo || "16:00"), min = 20 * 60000;
+    return [[a, Math.min(b, bs)], [Math.max(a, be), b]].filter(([x, y]) => y - x > min);
+  }
   function compute(d) {
     const { from, to } = d, shopsById = {}, drvById = {};
     (d.shops || []).forEach(s => shopsById[s.id] = s); (d.drivers || []).forEach(x => drvById[x.id] = x);
@@ -38,7 +43,7 @@
       let track = "", gaps = [];
       if (d.tracks && from === to) {
         const tr = d.tracks.filter(p => p.driverId === x.id && p.date === from).sort((a, b) => a.at - b.at);
-        if (tr.length) { track = hm(tr[0].at, d.tz) + "–" + hm(tr[tr.length - 1].at, d.tz); for (let i = 1; i < tr.length; i++) if (tr[i].at - tr[i - 1].at > 20 * 60000) gaps.push(hm(tr[i - 1].at, d.tz) + "–" + hm(tr[i].at, d.tz)); }
+        if (tr.length) { track = hm(tr[0].at, d.tz) + "–" + hm(tr[tr.length - 1].at, d.tz); for (let i = 1; i < tr.length; i++) gapsOutsideBreak(tr[i - 1].at, tr[i].at, from, d).forEach(g => gaps.push(hm(g[0], d.tz) + "–" + hm(g[1], d.tz))); }
         else track = "No tracking";
       }
       return { x, vs, hs, n: vs.length, planned: sum(rs, r => (r.shopIds || []).length), done: sum(rs, r => (r.shopIds || []).filter(id => vs.some(v => v.shopId === id && v.date === r.date)).length),
@@ -94,7 +99,7 @@
     ["Flagged", "The visit was saved more than 100 m from the shop, or the phone had no GPS position. The driver may not have been at the shop."],
     ["Unplanned", "The shop was not on the driver's route that day. Fine if agreed with the office."],
     ["Old photo", "The shop photo was taken more than 15 minutes before the visit was saved, for example picked from the gallery."],
-    ["Location gap", "No position was received from the driver's phone for more than 20 minutes during the working day (phone off, location switched off or no signal)."],
+    ["Location gap", "No position was received from the driver's phone for more than 20 minutes during working hours (phone off, location switched off or no signal). The midday break, 12:00–4:00 pm, is not counted."],
     ["Not handed in", "Cash collected from shops that has not yet been recorded as received at the office."],
     ["Not visited", "A shop on the planned route with no visit recorded that day."]];
   const legend = () => `<h2>What the flags mean</h2><table class="lg">${FLAGS.map(f => `<tr><td style="width:24%"><span class="tag" style="margin:0">${f[0]}</span></td><td>${f[1]}</td></tr>`).join("")}</table>`;

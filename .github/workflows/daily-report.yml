@@ -1,7 +1,7 @@
 name: Scheduled reports (daily, weekly, monthly)
 on:
   schedule:
-    - cron: "0 17 * * *"   # 20:00 Hargeisa time (UTC+3)
+    - cron: "30 17 * * *"   # 20:30 Hargeisa time (UTC+3)
   workflow_dispatch:
     inputs:
       date: { description: "Report date YYYY-MM-DD (empty = today)", required: false }
