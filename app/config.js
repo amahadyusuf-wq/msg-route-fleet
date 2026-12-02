@@ -25,12 +25,12 @@ window.MSG_CONFIG = {
   CURRENCIES: ["USD", "SLSH"],
   LOC_ACCURACY_M: 50,               // a driver can save a shop's location only when the phone's GPS is this accurate
   // Hargeisa route zones, built from the city's official districts (degmooyin)
-  ZONES: ["Zone 1 – Koodbuur", "Zone 2 – 26 June", "Zone 3 – Gacan Libaax", "Zone 4 – Axmed Dhagax", "Zone 5 – Maxamuud Haybe & Maxamed Mooge"],
+  ZONES: ["Zone 1 – Koodbuur", "Zone 2 – 26 June", "Zone 3 – Gacan Libaax", "Zone 4 – Axmed Dhagax & 31 May", "Zone 5 – East"],
   ZONE_AREAS: {
     "Zone 1 – Koodbuur": "Degmada Ibraahim Koodbuur – e.g. Koodbuur, Jigjiga Yar",
     "Zone 2 – 26 June": "Degmada 26 June",
     "Zone 3 – Gacan Libaax": "Degmada Gacan Libaax – e.g. New Hargeisa, Daami, Sheekh Madar",
-    "Zone 4 – Axmed Dhagax": "Degmada Axmed Dhagax – e.g. Siinaay",
-    "Zone 5 – Maxamuud Haybe & Maxamed Mooge": "Degmooyinka Maxamuud Haybe iyo Maxamed Mooge – e.g. Digaale, Boodhari"
+    "Zone 4 – Axmed Dhagax & 31 May": "Degmooyinka Axmed Dhagax iyo 31 May (south-west) – e.g. Siinaay, Sheekh Cumar",
+    "Zone 5 – East": "Degmooyinka Maxamed Mooge, Macalin Haaruun (Berbera road) iyo Maxamuud Haybe – e.g. Digaale, Boodhari"
   }
 };
