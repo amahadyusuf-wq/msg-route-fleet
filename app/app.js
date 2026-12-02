@@ -456,7 +456,7 @@ function reportsView() {
   const r = reportsView.st || (reportsView.st = { kind: "daily", ref: S.today(), from: S.today(), to: S.today(), driver: "" });
   const p = r.kind === "custom" ? { from: r.from <= r.to ? r.from : r.to, to: r.from <= r.to ? r.to : r.from } : MSGReport.period(r.kind, r.ref);
   const d = { kind: r.kind, from: p.from, to: p.to, driverId: r.driver || null, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"),
-    visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", generatedAt: Date.now() };
+    visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now() };
   const rep = MSGReport.build(d);
   reportsView.last = { rep, name: `MSG ${r.driver ? "Driver sheet " + ((S.get("drivers", r.driver) || {}).name || "") : MSGReport.TITLE[r.kind]} ${p.from}${p.to !== p.from ? " to " + p.to : ""}` };
   const hs = S.all("handovers").filter(h => h.date >= p.from && h.date <= p.to && (!r.driver || h.driverId === r.driver)).sort((a, b) => (b.date + b.at) > (a.date + a.at) ? 1 : -1);

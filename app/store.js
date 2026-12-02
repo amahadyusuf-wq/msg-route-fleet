@@ -14,9 +14,9 @@
 
   function seed() {
     const v = [
-      { id: "v1", plate: "SL-A 1021", type: "Pickup (Toyota Hilux)" },
-      { id: "v2", plate: "SL-B 4410", type: "Van (Toyota Hiace)" },
-      { id: "v3", plate: "SL-C 7782", type: "Truck (Isuzu NPR)" }
+      { id: "v1", plate: "F2318", type: "Pickup (Toyota Hilux)" },
+      { id: "v2", plate: "G1045", type: "Van (Toyota Hiace)" },
+      { id: "v3", plate: "E7721", type: "Truck (Isuzu NPR)" }
     ];
     const d = [
       { id: "d1", name: "Abdi Hassan", phone: "063 400 1001", vehicleId: "v1", active: true },

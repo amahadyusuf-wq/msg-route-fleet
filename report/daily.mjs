@@ -23,6 +23,7 @@ const KEEP_DAYS = +((cfg.match(/PHOTO_KEEP_DAYS:\s*(\d+)/) || [])[1] || 120);
 const OWNERS = [...(cfg.match(/ADMIN_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());
 const ZONES = [...(cfg.match(/ZONES:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
 const LOGO = here("../app/img/msg-mark.png");
+const RADIUS = +((cfg.match(/VISIT_RADIUS_M:\s*(\d+)/) || [])[1] || 100);
 
 const today = process.env.REPORT_DATE || new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
 let kinds = ["daily"];
@@ -52,12 +53,12 @@ const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "ch
 
 for (const p of periods) {
   if (p.kind === "daily" && wd === 5 && !process.env.REPORT_KIND && !visits.some(v => v.date === today)) { console.log("Friday with no activity - no daily report"); continue; }
-  const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, generatedAt: Date.now() };
+  const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now() };
   const full = R.build({ ...data, logo: "file://" + LOGO });
   const mail = R.email({ ...data, logoCid: "logo" });
   const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}`;
   const htmlFile = here(`./${base}.html`), pdfFile = here(`./${base}.pdf`);
-  const banner = process.env.SAMPLE_BANNER ? `<div style="position:fixed;top:4mm;left:50%;transform:translateX(-50%);background:#e31e24;color:#fff;font:700 10px Arial;padding:1.5mm 4mm;border-radius:1mm;z-index:9">${process.env.SAMPLE_BANNER}</div>` : "";
+  const banner = process.env.SAMPLE_BANNER ? `<style>.rpt .hd .rt::before{content:"${process.env.SAMPLE_BANNER}";display:inline-block;background:#e31e24;color:#fff;font:700 9px Arial;padding:1mm 3mm;border-radius:1mm;margin-bottom:1.5mm}</style>` : "";
   writeFileSync(htmlFile, `<!doctype html><html><head><meta charset="utf-8"><title>${base}</title><style>${full.css} body{margin:0}</style></head><body>${banner}${full.html}</body></html>`);
   let pdf = null;
   if (chrome) {

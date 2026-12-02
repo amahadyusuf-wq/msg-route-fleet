@@ -59,6 +59,47 @@
       pending: (d.shops || []).filter(s => s.status === "pending"), proposed: (d.shops || []).filter(s => s.proposedBalance) };
   }
 
+  // plain-language status for each driver and the whole team
+  const list3 = a => a.length <= 3 ? a.join(", ") : a.slice(0, 3).join(", ") + " and " + (a.length - 3) + " more";
+  function driverNotes(R, p, d) {
+    const out = [], warn = [];
+    if (!p.planned && !p.n) return { ok: true, lines: ["No route planned and no visits."] };
+    const missed = R.missed.filter(m => m.d && m.d.id === p.x.id).map(m => m.s.name);
+    if (p.planned) out.push(`Visited ${p.done} of ${p.planned} planned shops${missed.length ? ` – not visited: ${list3([...new Set(missed)])}` : " – all planned shops visited"}.`);
+    else out.push(`${p.n} visits with no planned route.`);
+    if (p.unplanned) warn.push(`${p.unplanned} unplanned visit${p.unplanned > 1 ? "s" : ""} (shop not on the route)`);
+    const far = p.vs.filter(v => v.flagged && v.dist != null && v.dist > (d.radius || 100)), unk = p.vs.filter(v => v.flagged && v.dist == null), old = p.vs.filter(v => v.photoOld);
+    if (far.length) warn.push(`${far.length} visit${far.length > 1 ? "s" : ""} recorded away from the shop (${list3(far.map(v => `${(R.shopsById[v.shopId] || {}).name || "?"} ${v.dist} m`))})`);
+    if (unk.length) warn.push(`${unk.length} visit${unk.length > 1 ? "s" : ""} with no GPS position`);
+    const other = p.vs.filter(v => v.flagged && !far.includes(v) && !unk.includes(v) && !v.photoOld);
+    if (other.length) warn.push(`${other.length} other flagged visit${other.length > 1 ? "s" : ""}`);
+    if (old.length) warn.push(`${old.length} old photo${old.length > 1 ? "s" : ""} (taken earlier, not at the visit)`);
+    if (p.gaps && p.gaps.length) warn.push(`location gaps ${p.gaps.join(", ")}`);
+    if (p.track === "No tracking" && p.n) warn.push("no location tracking received");
+    const owe = CUR.filter(c => p.diff[c] > 0.009), over = CUR.filter(c => p.diff[c] < -0.009);
+    const colT = curTxt(p.col);
+    if (!CUR.some(c => p.col[c])) out.push("No cash collected.");
+    else if (owe.length) warn.push(`${owe.map(c => money(p.diff[c], c)).join(" + ")} of ${colT} collected not yet handed in`);
+    else if (over.length) out.push(`Collected ${colT}; handed in more than collected (${over.map(c => money(-p.diff[c], c)).join(" + ")}), likely cash from an earlier day.`);
+    else out.push(`Collected ${colT}; all handed in.`);
+    return { ok: !warn.length, lines: out.concat(warn.map(w => "⚑ " + w[0].toUpperCase() + w.slice(1) + ".")) };
+  }
+  function overall(R) {
+    const act = R.perDriver.filter(p => p.n).length, pct = R.planned ? Math.round(R.visitedPlanned / R.planned * 100) : null;
+    const owe = CUR.filter(c => R.withDrivers[c] > 0.009);
+    return `${act} driver${act === 1 ? "" : "s"} active. ${R.planned ? `${R.visitedPlanned} of ${R.planned} planned shops visited (${pct}%)` : "No routes planned"}; ${R.cartons} cartons sold; ${curTxt(R.collected)} collected${owe.length ? `, of which ${owe.map(c => money(R.withDrivers[c], c)).join(" + ")} is not yet handed in` : CUR.some(c => R.collected[c]) ? ", all handed in" : ""}.`
+      + (R.flagged.length || R.unplanned.length ? ` ${R.flagged.length} flagged and ${R.unplanned.length} unplanned visit${R.unplanned.length === 1 ? "" : "s"} to check.` : " No flagged visits.");
+  }
+  const FLAGS = [
+    ["Flagged", "The visit was saved more than 100 m from the shop, or the phone had no GPS position. The driver may not have been at the shop."],
+    ["Unplanned", "The shop was not on the driver's route that day. Fine if agreed with the office."],
+    ["Old photo", "The shop photo was taken more than 15 minutes before the visit was saved, for example picked from the gallery."],
+    ["Location gap", "No position was received from the driver's phone for more than 20 minutes during the working day (phone off, location switched off or no signal)."],
+    ["Not handed in", "Cash collected from shops that has not yet been recorded as received at the office."],
+    ["Not visited", "A shop on the planned route with no visit recorded that day."]];
+  const legend = () => `<h2>What the flags mean</h2><table class="lg">${FLAGS.map(f => `<tr><td style="width:24%"><span class="tag" style="margin:0">${f[0]}</span></td><td>${f[1]}</td></tr>`).join("")}</table>`;
+  const notesHtml = n => `<ul class="nl">${n.lines.map(l => `<li class="${l.startsWith("⚑") ? "w" : ""}">${esc(l.replace(/^⚑ /, ""))}</li>`).join("")}</ul>`;
+
   const CSS = `
 .rpt{font-family:Arial,Helvetica,sans-serif;color:${INK};font-size:11.5px;line-height:1.4}
 .rpt .pg{background:#fff;padding:14mm 13mm;margin:0 auto 6mm;max-width:210mm;box-sizing:border-box}
@@ -80,6 +121,10 @@
 .rpt .legend{font-size:9.5px;color:${MUTE}}.rpt .legend i{display:inline-block;width:3mm;height:3mm;margin:0 1mm 0 3mm;vertical-align:-.4mm}
 .rpt .ft{margin-top:6mm;padding-top:2mm;border-top:1px solid ${LINE};font-size:9px;color:${MUTE};display:flex;justify-content:space-between}
 .rpt .brk{page-break-before:always;break-before:page}
+.rpt .sum{background:#f6f6f7;border-radius:2mm;padding:3mm 4mm;margin:2mm 0}.rpt .sum p{margin:0 0 2mm;font-weight:700}
+.rpt .drv{display:grid;grid-template-columns:32mm 1fr;gap:3mm;padding:2mm 0;border-top:1px solid ${LINE}}.rpt .drv b i{display:inline-block;width:2.4mm;height:2.4mm;border-radius:50%;margin-right:1.5mm;background:${OK}}.rpt .drv b i.w{background:${RED}}
+.rpt .lg td{padding:1mm 1.5mm;font-size:10px}
+.rpt .nl{margin:0;padding-left:4mm}.rpt .nl li{margin:0 0 .6mm}.rpt .nl li.w{color:${RED}}.rpt .nl li.w::marker{content:"⚑ "}
 @media screen{.rpt .pg{box-shadow:0 1px 6px rgba(0,0,0,.12);border-radius:6px}}
 @media (max-width:640px){.rpt .pg{padding:5mm 4mm}.rpt .kp{grid-template-columns:repeat(2,1fr)}.rpt .two{grid-template-columns:1fr}.rpt table{font-size:10.5px}}
 @media print{.rpt .pg{padding:0;margin:0;max-width:none;box-shadow:none}}
@@ -112,7 +157,7 @@
   const footer = d => `<div class="ft"><span>MSG Group of Companies · Route &amp; Fleet Visibility System</span><span>Generated ${esc(new Intl.DateTimeFormat("en-GB", { timeZone: d.tz || "Africa/Mogadishu", dateStyle: "medium", timeStyle: "short" }).format(new Date(d.generatedAt || Date.now())))}</span></div>`;
   const diffCell = o => { const t = CUR.filter(c => o[c]).map(c => `<span class="${o[c] > 0 ? "neg" : "pos"}">${money(o[c], c)}</span>`).join("<br>"); return t || '<span class="pos">0</span>'; };
 
-  function driverSheet(d, R, p, brk) {
+  function driverSheet(d, R, p, brk, last) {
     const long = daysBetween(R.from, R.to).length > 7;
     const days = daysBetween(R.from, R.to).map(day => { const vs = p.vs.filter(v => v.date === day), rs = R.routes.filter(r => r.driverId === p.x.id && r.date === day), hs = p.hs.filter(h => h.date === day);
       return { day, planned: sum(rs, r => (r.shopIds || []).length), n: vs.length, ctn: sum(vs, v => v.cartons), sale: byCur(vs, "sale"), col: byCur(vs, "collected"), handed: byCur(hs, "amount") }; }).filter(x => x.n || x.planned || CUR.some(c => x.handed[c]));
@@ -121,13 +166,14 @@
       <h1>${esc(p.x.name)}</h1><p class="sub">${esc([p.x.phone, veh ? "Vehicle " + veh.plate : ""].filter(Boolean).join(" · "))}</p>
       <div class="kp"><div><small>Shops visited / planned</small><b>${p.done} / ${p.planned}</b></div><div><small>All visits</small><b>${p.n}</b></div><div><small>Cartons sold</small><b>${p.ctn}</b></div><div><small>Sales</small><b>${esc(curTxt(p.sale))}</b></div>
         <div class="hl"><small>Cash collected</small><b>${esc(curTxt(p.col))}</b></div><div><small>Handed in to office</small><b>${esc(curTxt(p.handed))}</b></div><div class="${CUR.some(c => p.diff[c] > 0) ? "rd" : ""}"><small>Still with driver</small><b>${CUR.filter(c => p.diff[c]).map(c => money(p.diff[c], c)).join(" + ") || "$0"}</b></div><div><small>Flagged / unplanned</small><b>${p.flagged} / ${p.unplanned}</b></div></div>
+      <h2>Status</h2>${notesHtml(driverNotes(R, p, d))}
       ${p.track ? `<p class="muted">Tracking: ${esc(p.track)}${p.gaps.length ? ` · <span class="neg">gaps ${esc(p.gaps.join(", "))}</span>` : ""}</p>` : ""}
       ${days.length > 1 ? `<h2>Day by day</h2><table><tr><th>Day</th><th class="n">Planned</th><th class="n">Visits</th><th class="n">Cartons</th><th class="n">Sales</th><th class="n">Collected</th><th class="n">Handed in</th></tr>
         ${days.map(x => `<tr><td>${esc(fmtDay(x.day, { weekday: "short", day: "numeric", month: "short" }))}</td><td class="n">${x.planned}</td><td class="n">${x.n}</td><td class="n">${x.ctn}</td><td class="n">${esc(curTxt(x.sale))}</td><td class="n">${esc(curTxt(x.col))}</td><td class="n">${esc(curTxt(x.handed))}</td></tr>`).join("")}</table>` : ""}
       ${!long ? `<h2>Visits</h2><table><tr><th>Day / time</th><th>Shop</th><th>Type</th><th class="n">Cartons</th><th class="n">Sale</th><th class="n">Collected</th><th>Check</th></tr>
         ${p.vs.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).map(v => `<tr><td>${esc(R.from === R.to ? v.time : fmtDay(v.date, { weekday: "short", day: "numeric" }) + " " + v.time)}</td><td>${esc((R.shopsById[v.shopId] || {}).name || "?")}</td><td>${esc(v.kind || "")}</td><td class="n">${+v.cartons || 0}</td><td class="n">${esc(money(v.sale, v.currency))}</td><td class="n">${esc(money(v.collected, v.currency))}</td>
           <td>${v.dist == null ? "—" : esc(v.dist + " m")}${v.flagged ? '<span class="tag">flagged</span>' : ""}${v.unplanned ? '<span class="tag">unplanned</span>' : ""}${v.photoOld ? '<span class="tag">old photo</span>' : ""}${v.note ? `<br><span class="muted">${esc(v.note)}</span>` : ""}</td></tr>`).join("") || '<tr><td colspan="7" class="muted">No visits.</td></tr>'}</table>` : ""}
-      ${footer(d)}</div>`;
+      ${last ? legend() : ""}${footer(d)}</div>`;
   }
 
   function build(d) {
@@ -139,21 +185,23 @@
       <h1>${esc(title.replace(" report", ""))} <em>activity</em></h1><p class="sub">${esc(rangeTxt(R.from, R.to))} · Hargeisa · all drivers</p>
       <div class="kp"><div><small>Shops visited / planned</small><b>${R.visitedPlanned} / ${R.planned}</b></div><div><small>Sales</small><b>${esc(curTxt(R.sale))}</b></div><div class="hl"><small>Cash collected</small><b>${esc(curTxt(R.collected))}</b></div><div><small>Cartons sold</small><b>${R.cartons}</b></div>
         <div><small>Handed in to office</small><b>${esc(curTxt(R.handed))}</b></div><div class="${CUR.some(c => R.withDrivers[c] > 0) ? "rd" : ""}"><small>Cash still with drivers</small><b>${CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0"}</b></div><div><small>Owed by all shops (now)</small><b>${esc(curTxt(R.owedAll))}</b></div><div><small>Flagged / unplanned visits</small><b>${R.flagged.length} / ${R.unplanned.length}</b></div></div>
+      <h2>Summary</h2><div class="sum"><p>${esc(overall(R))}</p>
+        ${R.perDriver.map(p => { const n = driverNotes(R, p, d); return `<div class="drv"><b><i class="${n.ok ? "" : "w"}"></i>${esc(p.x.name)}</b>${notesHtml(n)}</div>`; }).join("") || '<p class="muted">No driver activity.</p>'}</div>
       <h2>Trend${R.trend.length > 1 ? `: ${esc(rangeTxt(R.trend[0].day, R.trend[R.trend.length - 1].day))}` : ""}</h2>${chart(R.trend)}
       <h2>Drivers</h2><table><tr><th>Driver</th><th class="n">Visited / planned</th><th class="n">Cartons</th><th class="n">Sales</th><th class="n">Collected</th>${d.tracks && R.from === R.to ? "<th>Tracking</th>" : ""}</tr>
         ${R.perDriver.map(p => `<tr><td><b>${esc(p.x.name)}</b>${p.flagged ? `<span class="tag">${p.flagged} flagged</span>` : ""}</td><td class="n">${p.done} / ${p.planned}${p.n > p.done ? ` <span class="muted">(+${p.n - p.done})</span>` : ""}</td><td class="n">${p.ctn}</td><td class="n">${esc(curTxt(p.sale))}</td><td class="n">${esc(curTxt(p.col))}</td>${d.tracks && R.from === R.to ? `<td>${esc(p.track)}${p.gaps.length ? `<br><span class="neg">gaps ${esc(p.gaps.join(", "))}</span>` : ""}</td>` : ""}</tr>`).join("") || '<tr><td colspan="6" class="muted">No driver activity.</td></tr>'}</table>
+      ${footer(d)}</div>
+    <div class="pg brk">${header(d, title)}
       <h2>Cash reconciliation</h2><p class="muted" style="margin:0 0 1mm">Cash collected from shops compared with cash handed in at the office for the same period. Red = still with the driver.</p>
       <table><tr><th>Driver</th><th class="n">Collected</th><th class="n">Handed in</th><th class="n">Difference</th></tr>${cashRows}
         <tr class="tot"><td>Total</td><td class="n">${esc(curTxt(R.collected))}</td><td class="n">${esc(curTxt(R.handed))}</td><td class="n">${diffCell(R.withDrivers)}</td></tr></table>
-      ${footer(d)}</div>
-    <div class="pg brk">${header(d, title)}
       <div class="two"><div><h2>By zone</h2><table><tr><th>Zone</th><th class="n">Visits</th><th class="n">Cartons</th><th class="n">Collected</th></tr>${R.zones.map(z => `<tr><td>${esc(z.z)}</td><td class="n">${z.n}</td><td class="n">${z.ctn}</td><td class="n">${esc(curTxt(z.col))}</td></tr>`).join("")}</table></div>
         <div><h2>Shops that owe the most <span class="muted">(${R.owing.length})</span></h2>${list(R.owing.slice(0, 12).map(s => `<tr><td>${esc(s.name)}<br><span class="muted">${esc(s.zone || "")}</span></td><td class="n neg">${esc(curTxt(s.balance || {}))}</td></tr>`), "No outstanding balances.")}</div></div>
       <h2>Planned shops not visited (${R.missed.length})</h2>${list(R.missed.slice(0, 40).map(m => `<tr><td>${esc(fmtDay(m.date, { weekday: "short", day: "numeric" }))}</td><td><b>${esc(m.s.name)}</b></td><td>${esc(m.s.zone || "")}</td><td>${esc(m.d.name || "")}</td></tr>`))}
       <h2>Flagged and unplanned visits (${R.flagged.length + R.unplanned.filter(v => !v.flagged).length})</h2>${list([...R.flagged, ...R.unplanned.filter(v => !v.flagged)].slice(0, 40).map(v => `<tr><td>${esc(fmtDay(v.date, { weekday: "short", day: "numeric" }))} ${esc(v.time)}</td><td><b>${esc((R.shopsById[v.shopId] || {}).name || "?")}</b></td><td>${esc((R.drvById[v.driverId] || {}).name || "")}</td><td>${v.flagged ? (v.dist == null ? "location unknown" : esc(v.dist + " m from shop")) : ""}${v.photoOld ? '<span class="tag">old photo</span>' : ""}${v.unplanned ? '<span class="tag">unplanned</span>' : ""}${v.note ? `<br><span class="muted">${esc(v.note)}</span>` : ""}</td></tr>`))}
       <h2>Waiting for office action (${R.pending.length + R.proposed.length})</h2>${list([...R.pending.map(s => `<tr><td>New shop</td><td><b>${esc(s.name)}</b></td><td>added by ${esc((R.drvById[s.addedBy] || {}).name || "?")}</td></tr>`), ...R.proposed.map(s => `<tr><td>Opening balance</td><td><b>${esc(s.name)}</b> ${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))}</td><td>entered by ${esc((R.drvById[s.proposedBalance.by] || {}).name || "?")}</td></tr>`)])}
       ${footer(d)}</div>
-    ${R.perDriver.filter(p => p.n || p.planned).map(p => driverSheet(d, R, p, true)).join("")}`;
+    ${(() => { const ds = R.perDriver.filter(p => p.n || p.planned); return ds.length ? ds.map((p, i) => driverSheet(d, R, p, true, i === ds.length - 1)).join("") : `<div class="pg brk">${header(d, title)}${legend()}${footer(d)}</div>`; })()}`;
     return { css: CSS, stats: R, html: `<div class="rpt">${main}</div>` };
   }
 
@@ -172,6 +220,8 @@
       <h2 style="margin:14px 0 2px">${esc(title)} – ${esc(rangeTxt(R.from, R.to))}</h2><p style="color:${MUTE};font-size:13px;margin:0 0 10px">The full branded report with charts, cash reconciliation and a sheet for each driver is attached as a PDF.</p>
       <table width="100%" cellspacing="5"><tr>${kpi("Shops visited / planned", `${R.visitedPlanned} / ${R.planned}`)}${kpi("Sales", esc(curTxt(R.sale)))}${kpi("Cash collected", esc(curTxt(R.collected)), 1)}${kpi("Cartons sold", R.cartons)}</tr>
         <tr>${kpi("Handed in to office", esc(curTxt(R.handed)))}${kpi("Cash still with drivers", CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0")}${kpi("Owed by all shops", esc(curTxt(R.owedAll)))}${kpi("Flagged / unplanned", `${R.flagged.length} / ${R.unplanned.length}`)}</tr></table>
+      <h3 style="margin:18px 0 6px;font-size:14px">Summary</h3><p style="font-size:13px;margin:0 0 6px"><b>${esc(overall(R))}</b></p>
+      ${R.perDriver.map(p => { const n = driverNotes(R, p, d); return `<p style="font-size:13px;margin:0 0 6px"><b style="color:${n.ok ? OK : RED}">● ${esc(p.x.name)}:</b> ${n.lines.map(l => l.startsWith("⚑") ? `<span style="color:${RED}">${esc(l)}</span>` : esc(l)).join(" ")}</p>`; }).join("")}
       <h3 style="margin:18px 0 6px;font-size:14px">Trend <span style="font-weight:400;color:${MUTE};font-size:12px">grey = sales, red = cash collected (USD)</span></h3><table width="100%" cellspacing="0">${bars}</table>
       <h3 style="margin:18px 0 6px;font-size:14px">Drivers and cash</h3><table width="100%" cellspacing="0"><tr>${th("Driver")}${th("Visited")}${th("Cartons")}${th("Collected")}${th("Handed in")}${th("Difference")}</tr>
         ${R.perDriver.map(p => "<tr>" + td(`<b>${esc(p.x.name)}</b>${p.gaps.length ? `<br><span style="color:${RED};font-size:11px">location gaps ${esc(p.gaps.join(", "))}</span>` : ""}`) + td(`${p.done}/${p.planned}`) + td(p.ctn) + td(esc(curTxt(p.col))) + td(esc(curTxt(p.handed))) + td(CUR.filter(c => p.diff[c]).map(c => money(p.diff[c], c)).join(" + ") || "0", CUR.some(c => p.diff[c] > 0) ? `color:${RED};font-weight:700` : `color:${OK}`) + "</tr>").join("") || `<tr>${td("No driver activity.")}</tr>`}</table>
