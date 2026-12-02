@@ -46,9 +46,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete driver-app --yes --cleanup-tag || true
-          gh release create driver-app "$RUNNER_TEMP/msg-driver.apk" --title "MSG Driver app (Android)" \
-            --notes "Latest MSG Driver app. Install on Android: download, open, allow installing from this source." --latest
+          if gh release view driver-app >/dev/null 2>&1; then
+            gh release upload driver-app "$RUNNER_TEMP/msg-driver.apk" --clobber
+          else
+            gh release create driver-app "$RUNNER_TEMP/msg-driver.apk" --title "MSG Driver app (Android)" \
+              --notes "Latest MSG Driver app. Install on Android: download, open, allow installing from this source." --latest
+          fi
 
   publish:
     name: Publish web app
