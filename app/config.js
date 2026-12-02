@@ -24,13 +24,12 @@ window.MSG_CONFIG = {
   VISIT_RADIUS_M: 100,              // a visit counts only within this distance of the shop pin
   CURRENCIES: ["USD", "SLSH"],
   LOC_ACCURACY_M: 50,               // a driver can save a shop's location only when the phone's GPS is this accurate
-  // Hargeisa route zones, built from the city's official districts (degmooyin)
-  ZONES: ["Zone 1 – Koodbuur", "Zone 2 – 26 June", "Zone 3 – Gacan Libaax", "Zone 4 – Axmed Dhagax & 31 May", "Zone 5 – East"],
+  // Hargeisa route zones: two sides of the city, divided by Road No. 1 (Waddada 1aad)
+  ZONES: ["North of Road 1", "South of Road 1"],
   ZONE_AREAS: {
-    "Zone 1 – Koodbuur": "Degmada Ibraahim Koodbuur – e.g. Koodbuur, Jigjiga Yar",
-    "Zone 2 – 26 June": "Degmada 26 June",
-    "Zone 3 – Gacan Libaax": "Degmada Gacan Libaax – e.g. New Hargeisa, Daami, Sheekh Madar",
-    "Zone 4 – Axmed Dhagax & 31 May": "Degmooyinka Axmed Dhagax iyo 31 May (south-west) – e.g. Siinaay, Sheekh Cumar",
-    "Zone 5 – East": "Degmooyinka Maxamed Mooge, Macalin Haaruun (Berbera road) iyo Maxamuud Haybe – e.g. Digaale, Boodhari"
-  }
+    "North of Road 1": "Shops on the north side of Road No. 1 (Waddada 1aad)",
+    "South of Road 1": "Shops on the south side of Road No. 1 (Waddada 1aad)"
+  },
+  PHOTO_MAX_PX: 720,                // visit photos are shrunk to this size (about 50 KB each)
+  PHOTO_KEEP_DAYS: 120              // photos older than this are removed automatically to stay in the free tier
 };

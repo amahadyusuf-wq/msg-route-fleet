@@ -19,7 +19,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && (user.role === "admin" || user.role === "office");
 const ROLE = { admin: "Admin", office: "Office", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -95,6 +95,7 @@ function shopStatus(shop, d = S.today()) {
 function totals(vs) {
   const o = {};
   C.CURRENCIES.forEach(c => { const x = vs.filter(v => v.currency === c); o[c] = { sale: sumBy(x, v => v.sale), col: sumBy(x, v => v.collected) }; });
+  o.cartons = sumBy(vs, v => v.cartons);
   return o;
 }
 const fmtTot = (tt, k) => C.CURRENCIES.filter(c => tt[c][k]).map(c => money(tt[c][k], c)).join(" + ") || money(0, "USD");
@@ -235,6 +236,7 @@ function todayView() {
       <div class="kpi"><small>${t("Shop visits")}</small><b>${done}<span>/${planned}</span></b><div class="bar"><i style="width:${planned ? Math.round(done / planned * 100) : 0}%"></i></div></div>
       <div class="kpi"><small>${t("Sales today")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div>
       <div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div>
+      <div class="kpi"><small>${t("Cartons sold")}</small><b>${tt.cartons}</b></div>
       <div class="kpi"><small>${t("Owed by all shops")}</small><b>${esc(balTotal())}</b></div>
     </div>
     <h2>${t("Drivers")}</h2>
@@ -264,7 +266,7 @@ function shopsView() {
     ${pending.length ? `<div class="card pend"><b>${t("New shops to approve")} <span class="count warn">${pending.length}</span></b>
       <p class="muted small">${t("Added by drivers at the shop. Check the details, choose the zone and approve.")}</p>
       ${pending.map(s => `<div class="prow"><div><b>${esc(s.name)}</b><small>${esc([s.owner, s.phone].filter(Boolean).join(" · "))} · ${t("added by {d}", { d: esc((S.get("drivers", s.addedBy) || {}).name || "?") })}${hasLoc(s) ? "" : " · " + t("no location")}</small></div>
-        <div class="btns"><button class="btn primary sm" data-act="approve" data-id="${esc(s.id)}">${t("Approve")}</button><button class="btn ghost sm" data-act="reject" data-id="${esc(s.id)}">${t("Reject")}</button></div></div>`).join("")}</div>` : ""}
+        <div class="btns">${s.photo ? `<button class="btn ghost sm" data-act="photo" data-id="shop-${esc(s.id)}" data-title="${esc(s.name)}">${t("Photo")}</button>` : ""}<button class="btn primary sm" data-act="approve" data-id="${esc(s.id)}">${t("Approve")}</button><button class="btn ghost sm" data-act="reject" data-id="${esc(s.id)}">${t("Reject")}</button></div></div>`).join("")}</div>` : ""}
     ${(() => { const pb = S.all("shops").filter(s => s.proposedBalance); return pb.length ? `<div class="card pend"><b>${t("Opening balances to confirm")} <span class="count warn">${pb.length}</span></b>
       <p class="muted small">${t("Amounts a shop says it owed before the system started, entered by the driver. Confirming adds the amount to the shop's balance.")}</p>
       ${pb.map(s => `<div class="prow"><div><b>${esc(s.name)}</b><small>${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))} · ${t("entered by {d}", { d: esc((S.get("drivers", s.proposedBalance.by) || {}).name || "?") })}</small></div>
@@ -430,10 +432,11 @@ function visitsView() {
   $("#main").innerHTML = `
   <div class="page">
     <div class="head"><h1>${t("Visits")}</h1><div class="actions"><input type="date" id="vDate" value="${esc(date)}"><button class="btn" data-act="csv">${t("Export CSV")}</button></div></div>
-    <table class="tbl stack"><thead><tr><th>${t("Time")}</th><th>${t("Shop")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Sale")}</th><th class="num">${t("Collected")}</th><th>${t("Distance")}</th><th>${t("Note")}</th></tr></thead><tbody>
+    <table class="tbl stack"><thead><tr><th>${t("Time")}</th><th>${t("Shop")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Cartons")}</th><th class="num">${t("Sale")}</th><th class="num">${t("Collected")}</th><th>${t("Distance")}</th><th>${t("Photo")}</th><th>${t("Note")}</th></tr></thead><tbody>
     ${vs.map(v => `<tr class="${v.flagged ? "flag" : ""}"><td>${esc(v.time)}</td><td><b>${esc((S.get("shops", v.shopId) || {}).name || "?")}</b>${v.unplanned ? `<br><small class="offtag">${t("Unplanned")}</small>` : ""}</td><td>${esc((S.get("drivers", v.driverId) || {}).name || "?")}</td>
-      <td>${esc(t(KIND[v.kind] || v.kind))}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}</td>
-      <td>${v.dist == null ? "—" : esc(v.dist + " m")}${v.flagged ? " ⚑" : ""}</td><td>${esc(v.note)}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">${t("No visits on this day.")}</td></tr>`}
+      <td>${esc(t(KIND[v.kind] || v.kind))}</td><td class="num">${v.cartons || 0}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}</td>
+      <td>${v.dist == null ? "—" : esc(v.dist + " m")}${v.flagged ? " ⚑" : ""}</td>
+      <td>${v.photo ? `<button class="btn ghost sm" data-act="photo" data-id="${esc(v.id)}" data-title="${esc((S.get("shops", v.shopId) || {}).name || "")} · ${esc(v.time)}">${t("View")}</button>${v.photoOld ? `<br><small class="offtag">${t("Old photo")}</small>` : ""}` : "—"}</td><td>${esc(v.note)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">${t("No visits on this day.")}</td></tr>`}
     </tbody></table>
   </div>`;
   $("#vDate").onchange = e => { date = e.target.value; visitsView(); };
@@ -443,8 +446,8 @@ function download(name, text, type) {
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 function exportCSV() {
-  const rows = [["date", "time", "shop", "zone", "driver", "type", "currency", "sale", "collected", "distance_m", "flagged", "note"]];
-  S.all("visits").forEach(v => { const s = S.get("shops", v.shopId) || {}; rows.push([v.date, v.time, s.name, s.zone, (S.get("drivers", v.driverId) || {}).name, v.kind, v.currency, v.sale, v.collected, v.dist, v.flagged ? "yes" : "", v.note]); });
+  const rows = [["date", "time", "shop", "zone", "driver", "type", "cartons", "currency", "sale", "collected", "distance_m", "flagged", "unplanned", "photo", "note"]];
+  S.all("visits").forEach(v => { const s = S.get("shops", v.shopId) || {}; rows.push([v.date, v.time, s.name, s.zone, (S.get("drivers", v.driverId) || {}).name, v.kind, v.cartons || 0, v.currency, v.sale, v.collected, v.dist, v.flagged ? "yes" : "", v.unplanned ? "yes" : "", v.photo ? (v.photoOld ? "old" : "yes") : "", v.note]); });
   download("msg-visits.csv", rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n"), "text/csv");
 }
 
@@ -460,10 +463,10 @@ function reportsView() {
   <div class="page">
     <div class="head"><h1>${t("Reports")}</h1><div class="actions"><label class="inl">${t("From")} <input type="date" id="rf" value="${from}"></label><label class="inl">${t("To")} <input type="date" id="rt" value="${to}"></label></div></div>
     <h2>${t("Sales by driver (USD)")}</h2>
-    <div class="bars">${byDriver.map(x => `<div class="b"><span>${esc(x.d.name)}</span><div><i style="width:${Math.round(x.tt.USD.sale / maxUSD * 100)}%"></i></div><b>${esc(money(x.tt.USD.sale, "USD"))}</b><small>${t("{n} visits · collected {c}", { n: x.n, c: esc(money(x.tt.USD.col, "USD")) })}</small></div>`).join("")}</div>
+    <div class="bars">${byDriver.map(x => `<div class="b"><span>${esc(x.d.name)}</span><div><i style="width:${Math.round(x.tt.USD.sale / maxUSD * 100)}%"></i></div><b>${esc(money(x.tt.USD.sale, "USD"))}</b><small>${t("{n} visits · collected {c}", { n: x.n, c: esc(money(x.tt.USD.col, "USD")) })} · ${t("{n} cartons", { n: x.tt.cartons })}</small></div>`).join("")}</div>
     <div class="two">
-      <div><h2>${t("By zone")}</h2><table class="tbl"><thead><tr><th>${t("Zone")}</th><th class="num">${t("Sales")}</th><th class="num">${t("Collected")}</th></tr></thead><tbody>
-        ${byZone.map(x => `<tr><td>${esc(x.z)}</td><td class="num">${esc(fmtTot(x.tt, "sale"))}</td><td class="num">${esc(fmtTot(x.tt, "col"))}</td></tr>`).join("")}</tbody></table></div>
+      <div><h2>${t("By zone")}</h2><table class="tbl"><thead><tr><th>${t("Zone")}</th><th class="num">${t("Cartons")}</th><th class="num">${t("Sales")}</th><th class="num">${t("Collected")}</th></tr></thead><tbody>
+        ${byZone.map(x => `<tr><td>${esc(x.z)}</td><td class="num">${x.tt.cartons}</td><td class="num">${esc(fmtTot(x.tt, "sale"))}</td><td class="num">${esc(fmtTot(x.tt, "col"))}</td></tr>`).join("")}</tbody></table></div>
       <div><h2>${t("Shops that owe money")} <span class="count">${owing.length}</span></h2><table class="tbl"><thead><tr><th>${t("Shop")}</th><th class="num">${t("Owed")}</th></tr></thead><tbody>
         ${owing.map(s => `<tr><td>${esc(s.name)}<br><small class="muted">${esc(s.phone)}</small></td><td class="num owe">${esc(money(bal(s).USD, "USD"))}${bal(s).SLSH ? "<br>" + esc(money(bal(s).SLSH, "SLSH")) : ""}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">${t("No outstanding balances.")}</td></tr>`}</tbody></table></div>
     </div>
@@ -510,7 +513,7 @@ function myRouteView() {
       ${NATIVE && on ? "" : `<button class="btn ${on ? "" : "primary"}" data-act="share">${on ? t("Stop") : t("Start")}</button>`}</div>
     ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Driver app (Android)")}</a></p>` : ""}
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
-      <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div></div>
+      <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div><div class="kpi"><small>${t("Cartons")}</small><b>${tt.cartons}</b></div></div>
     <div class="btns" style="margin:4px 0 12px"><button class="btn" data-act="findshop">${t("Find a shop")}</button><button class="btn" data-act="newshop">${t("+ New shop here")}</button></div>
     ${(() => { const mineP = S.all("shops").filter(s => s.status === "pending" && s.addedBy === user.id); return mineP.length ? `<h3>${t("New shops you added (waiting approval)")}</h3><ol class="stops">${mineP.map(s => stopItem(s, vs)).join("")}</ol><h3>${t("Today's route")}</h3>` : ""; })()}
     <ol class="stops">${ids.map(id => {
@@ -549,13 +552,18 @@ async function newShopForm() {
       <label>${t("Shop name")}<input name="name" required></label>
       <div class="row"><label>${t("Owner")}<input name="owner"></label><label>${t("Phone")}<input name="phone" inputmode="tel"></label></div>
       <label>${t("Notes")}<input name="notes" placeholder="${t("e.g. near the mosque, blue door")}"></label>
+      ${photoField()}
       <p class="muted small">${t("The office will check and approve the shop. You can record a visit there straight away.")}</p>
       <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div>
     </form>`);
+  const getPh = wirePhoto(() => `${t("New shop")} · ${S.today()} ${nowTime()}${p ? ` · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : ""}`);
   $("#f").onsubmit = async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    await S.upsert("shops", { name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), notes: f.notes.trim(), zone: "", lat: p ? +p.lat.toFixed(6) : null, lng: p ? +p.lng.toFixed(6) : null,
-      balance: { USD: 0, SLSH: 0 }, status: "pending", addedBy: user.id, addedAt: Date.now() });
+    const ph = getPh(); if (!ph) return toast(t("Take a photo of the shop first."));
+    const id = "n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    S.upsert("shops", { id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), notes: f.notes.trim(), zone: "", lat: p ? +p.lat.toFixed(6) : null, lng: p ? +p.lng.toFixed(6) : null,
+      balance: { USD: 0, SLSH: 0 }, status: "pending", addedBy: user.id, addedAt: Date.now(), photo: true });
+    S.savePhoto("shop-" + id, { img: ph.img, driverId: user.id, shopId: id, date: S.today(), at: Date.now(), takenAt: ph.takenAt });
     closeModal(); toast(t("Shop sent to the office for approval")); VIEWS[view]();
   };
 }
@@ -563,8 +571,36 @@ function approveForm(s) {
   modal(`<h2>${t("Approve shop")}: ${esc(s.name)}</h2><form id="f" class="form">
     <label>${t("Route zone")}<select name="zone">${C.ZONES.map(z => `<option>${esc(z)}</option>`).join("")}</select></label>
     <p class="muted small">${esc([s.owner, s.phone, s.notes].filter(Boolean).join(" · "))}</p>
+    ${s.photo ? `<button type="button" class="btn ghost sm" data-act="photo" data-id="shop-${esc(s.id)}" data-title="${esc(s.name)}">${t("View shop photo")}</button>` : ""}
     <div class="btns"><span></span><button type="button" class="btn ghost" data-act="editshop" data-id="${esc(s.id)}">${t("Edit details")}</button><button class="btn primary">${t("Approve")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); S.upsert("shops", { id: s.id, zone: new FormData(e.target).get("zone"), status: "active" }); closeModal(); toast(t("Shop approved")); VIEWS[view](); };
+}
+/* ---------- PHOTOS ---------- */
+const PHOTO_OLD_MIN = 15;
+async function shrinkPhoto(file, stamp) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const max = C.PHOTO_MAX_PX || 720, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height);
+    if (stamp) { const h = Math.max(12, Math.round(c.width / 40)); g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(0, c.height - h * 1.8, c.width, h * 1.8); g.fillStyle = "#fff"; g.font = h + "px Arial"; g.fillText(stamp, h * .6, c.height - h * .6, c.width - h * 1.2); }
+    return c.toDataURL("image/jpeg", 0.6);
+  } finally { URL.revokeObjectURL(url); }
+}
+const photoField = () => `<label class="photo">${t("Photo of the shop (required)")}<input type="file" name="photo" accept="image/*" capture="environment" required></label>
+  <img id="pv" class="pv" hidden alt=""><p id="pvOld" class="warnbox small" hidden>${t("This photo is more than {n} minutes old. The office will be notified.", { n: PHOTO_OLD_MIN })}</p>`;
+function wirePhoto(stamp) {
+  let res = null; const inp = $("#f [name=photo]");
+  inp.onchange = async () => { const fl = inp.files[0]; res = null; if (!fl) return;
+    try { res = { img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now() }; $("#pv").src = res.img; $("#pv").hidden = false; $("#pvOld").hidden = Date.now() - res.takenAt < PHOTO_OLD_MIN * 60000; }
+    catch (e) { toast(t("Could not read the photo. Please take it again.")); } };
+  return () => res;
+}
+function showPhoto(id, title) {
+  modal(`<h2>${esc(title || t("Photo"))}</h2><p class="muted">${t("Loading…")}</p>`);
+  S.getPhoto(id).then(ph => modal(`<h2>${esc(title || t("Photo"))}</h2>${ph ? `<img class="pvbig" src="${ph.img}" alt=""><p class="muted small">${t("Taken {t}", { t: new Date(ph.takenAt || ph.at).toLocaleString() })}</p>` : `<p class="muted">${t("No photo found.")}</p>`}
+    <div class="btns"><span></span><button class="btn" data-act="close">${t("Close")}</button></div>`));
 }
 function getPos(maxAge = 30000) {
   return new Promise(res => {
@@ -592,7 +628,9 @@ async function checkIn(shopId) {
       <label>${t("Type")}<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
       <div class="row"><label>${t("Value of goods")}<input name="sale" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
       <label>${t("Cash collected")}<input name="collected" type="number" step="any" min="0" value="0" inputmode="decimal"></label></div>
-      <label>${t("Currency")}<select name="currency">${C.CURRENCIES.map(c => `<option>${c}</option>`).join("")}</select></label>
+      <div class="row"><label>${t("Cartons sold")}<input name="cartons" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+      <label>${t("Currency")}<select name="currency">${C.CURRENCIES.map(c => `<option>${c}</option>`).join("")}</select></label></div>
+      ${photoField()}
       ${unplanned ? `<p class="note small">${t("This shop is not on today's route. The visit will be marked as unplanned.")}</p>` : ""}
       ${missing.length ? `<fieldset class="fs"><legend>${t("Missing shop details (fill if you know)")}</legend>${missing.map(([k, l]) => `<label>${t(l)}<input name="m_${k}" ${k === "phone" ? 'inputmode="tel"' : ""}></label>`).join("")}</fieldset>` : ""}
       ${firstVisit ? `<fieldset class="fs"><legend>${t("Money owed from before")}</legend><label>${t("Amount the shop already owed before today (if any)")}<input name="prev" type="number" step="any" min="0" value="0" inputmode="decimal"></label><p class="muted small">${t("Uses the currency above. The office confirms it before it is added to the balance.")}</p></fieldset>` : ""}
@@ -600,14 +638,20 @@ async function checkIn(shopId) {
       <p class="muted small">${t("Current balance: {b}. New balance = balance + value − cash collected.", { b: esc(balText(s)) })}</p>
       <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save visit")}</button></div>
     </form>`);
+  const getPh = wirePhoto(() => `${s.name} · ${S.today()} ${nowTime()}${p ? ` · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : ""}`);
   $("#f").onsubmit = e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    const sale = ["collection", "no-sale", "order"].includes(f.kind) ? 0 : +f.sale || 0;
+    const ph = getPh(); if (!ph) return toast(t("Take a photo of the shop first."));
+    const photoOld = Date.now() - ph.takenAt > PHOTO_OLD_MIN * 60000;
+    const sells = ["sale", "delivery"].includes(f.kind);
+    const sale = sells ? +f.sale || 0 : 0, cartons = sells ? Math.max(0, Math.round(+f.cartons || 0)) : 0;
     const info = {}; missing.forEach(([k]) => { const v = (f["m_" + k] || "").trim(); if (v) info[k] = v; });
     if (Object.keys(info).length) S.upsert("shops", { id: shopId, ...info, infoBy: user.id });
     if (firstVisit && +f.prev > 0) S.upsert("shops", { id: shopId, proposedBalance: { amount: +f.prev, currency: f.currency, by: user.id, at: Date.now() } });
-    S.addVisit({ date: S.today(), time: nowTime(), driverId: user.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist, flagged: far, unplanned,
-      kind: f.kind, sale, collected: +f.collected || 0, currency: f.currency, note: f.note.trim() });
+    const v = { date: S.today(), time: nowTime(), driverId: user.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist, flagged: far || photoOld, unplanned,
+      kind: f.kind, sale, cartons, collected: +f.collected || 0, currency: f.currency, note: f.note.trim(), photo: true, photoOld };
+    S.addVisit(v);
+    S.savePhoto(v.id, { img: ph.img, driverId: user.id, shopId, date: v.date, at: Date.now(), takenAt: ph.takenAt });
     closeModal(); toast(t("Visit saved")); VIEWS[view]();
   };
 }
@@ -646,6 +690,7 @@ document.addEventListener("click", async e => {
     case "checkin": checkIn(id); break;
     case "newshop": newShopForm(); break;
     case "findshop": findShopForm(); break;
+    case "photo": showPhoto(id, b.dataset.title); break;
     case "pbok": { const s = S.get("shops", id), pb = s.proposedBalance, b = { ...bal(s) }; b[pb.currency] = (Number(b[pb.currency]) || 0) + Number(pb.amount); S.upsert("shops", { id, balance: b, proposedBalance: null }); toast(t("Balance confirmed")); break; }
     case "pbno": S.upsert("shops", { id, proposedBalance: null }); toast(t("Balance rejected")); break;
     case "approve": approveForm(S.get("shops", id)); break;

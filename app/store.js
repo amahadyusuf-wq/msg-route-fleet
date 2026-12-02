@@ -23,7 +23,7 @@
       { id: "d2", name: "Mohamed Ali", phone: "063 400 1002", vehicleId: "v2", active: true },
       { id: "d3", name: "Yusuf Ahmed", phone: "063 400 1003", vehicleId: "v3", active: true }
     ];
-    const Z = C.ZONES;
+    const Z = C.ZONES.concat(C.ZONES, C.ZONES);
     const s = [
       ["Hodan Mini Market", "Hodan Ismail", Z[0], 9.5612, 44.0661], ["Barwaaqo Shop", "Ahmed Jama", Z[0], 9.5591, 44.0702],
       ["Nasiib Store", "Faadumo Ali", Z[1], 9.5655, 44.0835], ["Daallo Wholesale", "Ibrahim Yusuf", Z[1], 9.5702, 44.0901],
@@ -57,7 +57,7 @@
   /* ================= DEMO ADAPTER ================= */
   function demoStore() {
     const KEY = "msg-route-v1";
-    let db;
+    let db; const photos = {};
     try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
     if (!db) db = seed();
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
@@ -71,6 +71,8 @@
       remove(col, id) { db[col] = db[col].filter(x => x.id !== id); changed(); return Promise.resolve(); },
       addVisit(v) { v.id = uid(); db.visits.push(v); const s = db.shops.find(x => x.id === v.shopId);
         if (s) { s.balance[v.currency] = (s.balance[v.currency] || 0) + (+v.sale || 0) - (+v.collected || 0); s.lastVisit = v.date; } changed(); return Promise.resolve(v); },
+      savePhoto(id, rec) { photos[id] = rec; return Promise.resolve(); },
+      getPhoto: id => Promise.resolve(photos[id] || null),
       addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
       setPositionStatus(driverId, f) { const x = db.positions.find(p => p.driverId === driverId); if (x) Object.assign(x, f); else db.positions.push({ id: driverId, driverId, at: Date.now(), ...f }); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
@@ -158,6 +160,8 @@
         return b.commit().then(() => v);
       },
       setPosition(p) { fs.collection("positions").doc(p.driverId).set(clean(p)).catch(() => {}); },
+      savePhoto(id, rec) { return fs.collection("photos").doc(id).set(clean(rec)).catch(e => console.warn("photo", e)); },
+      getPhoto: id => fs.collection("photos").doc(id).get().then(d => d.exists ? d.data() : null).catch(() => null),
       setPositionStatus(driverId, f) { fs.collection("positions").doc(driverId).set({ driverId, ...f }, { merge: true }).catch(() => {}); },
       addTrackPoint(p) { fs.collection("tracks").add(clean(p)).catch(() => {}); },
       async importJSON(txt) {

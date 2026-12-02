@@ -7,11 +7,11 @@ const TZ = "Africa/Mogadishu", GAP_MIN = 20;
 const SA = process.env.FIREBASE_SERVICE_ACCOUNT, SMTP_USER = process.env.REPORT_SMTP_USER, SMTP_PASS = process.env.REPORT_SMTP_PASS;
 const DRY = process.env.DRY_RUN === "1";
 if (!SA) { console.log("FIREBASE_SERVICE_ACCOUNT not set - skipping"); process.exit(0); }
-if (!DRY && (!SMTP_USER || !SMTP_PASS)) { console.log("REPORT_SMTP_USER / REPORT_SMTP_PASS not set - skipping"); process.exit(0); }
 
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(SA)) });
 const db = admin.firestore();
 const cfg = readFileSync(new URL("../app/config.js", import.meta.url), "utf8");
+const KEEP_DAYS = +((cfg.match(/PHOTO_KEEP_DAYS:\s*(\d+)/) || [])[1] || 120);
 const OWNERS = [...(cfg.match(/ADMIN_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());
 
 const day = process.env.REPORT_DATE || new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
@@ -21,6 +21,12 @@ const money = (n, c) => c === "SLSH" ? "SLSH " + Math.round(n || 0).toLocaleStri
 const all = async n => (await db.collection(n).get()).docs.map(d => ({ id: d.id, ...d.data() }));
 const where = async (n, f, v) => (await db.collection(n).where(f, "==", v).get()).docs.map(d => ({ id: d.id, ...d.data() }));
 
+// housekeeping: remove photos older than PHOTO_KEEP_DAYS (keeps the database inside the free tier)
+if (!DRY) {
+  const old = await db.collection("photos").where("at", "<", Date.now() - KEEP_DAYS * 864e5).limit(400).get();
+  if (!old.empty) { const b = db.batch(); old.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
+  console.log("Old photos removed:", old.size);
+}
 const [shops, drivers, vehicles, users, routes, visits, tracks, positions] = await Promise.all([
   all("shops"), all("drivers"), all("vehicles"), all("users"), where("routes", "date", day), where("visits", "date", day), where("tracks", "date", day), all("positions")]);
 const S = id => shops.find(s => s.id === id) || {}, D = id => drivers.find(d => d.id === id) || {};
@@ -36,7 +42,7 @@ const rows = active.map(d => {
   const p = positions.find(x => x.id === d.id);
   const off = p && p.status === "off" && p.offSince && new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date(p.offSince)) === day ? "Off since " + hm(p.offSince) : "";
   const veh = vehicles.find(v => v.id === ((r && r.vehicleId) || d.vehicleId));
-  return { d, veh, planned: ids.length, done, n: vs.length, sale: tot(vs, "sale"), col: tot(vs, "collected"),
+  return { d, veh, planned: ids.length, done, n: vs.length, ctn: vs.reduce((a, v) => a + (+v.cartons || 0), 0), sale: tot(vs, "sale"), col: tot(vs, "collected"),
     track: tr.length ? `${hm(tr[0].at)}–${hm(tr[tr.length - 1].at)}` : "No tracking", gaps: [off, ...gaps].filter(Boolean).join(", ") };
 }).filter(x => x.planned || x.n || x.track !== "No tracking");
 const planned = routes.reduce((a, r) => a + (r.shopIds || []).length, 0);
@@ -60,11 +66,11 @@ const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:720px
   <td style="text-align:right;font-size:12px;color:${MUTE}">Route &amp; Fleet · Daily report</td></tr></table>
   <h2 style="margin:16px 0 4px">Daily activity – ${esc(prettyDay)}</h2>
   <p style="color:${MUTE};font-size:13px;margin:0 0 12px">Hargeisa · drivers, visits, sales and collections</p>
-  <table width="100%" cellspacing="6"><tr>${kpi("Shops visited / planned", `${done} / ${planned}`)}${kpi("Sales", esc(tot(visits, "sale")))}${kpi("Cash collected", esc(tot(visits, "collected")))}${kpi("Owed by all shops", esc(owedTxt))}</tr></table>
-  ${sec("Drivers", rows.length, rows.length ? `<table width="100%" cellspacing="0">${"<tr>" + th("Driver") + th("Vehicle") + th("Visited") + th("Sales") + th("Collected") + th("Tracking") + th("Location gaps") + "</tr>"}
-    ${rows.map(x => "<tr>" + td(`<b>${esc(x.d.name)}</b>`) + td(esc(x.veh ? x.veh.plate : "—")) + td(`${x.done}/${x.planned}${x.n > x.done ? ` <span style="color:${MUTE}">(+${x.n - x.done})</span>` : ""}`) + td(esc(x.sale)) + td(esc(x.col)) + td(esc(x.track)) + td(esc(x.gaps || "—"), x.gaps ? `color:${RED}` : "") + "</tr>").join("")}</table>` : list([]))}
+  <table width="100%" cellspacing="6"><tr>${kpi("Shops visited / planned", `${done} / ${planned}`)}${kpi("Sales", esc(tot(visits, "sale")))}${kpi("Cash collected", esc(tot(visits, "collected")))}${kpi("Cartons sold", visits.reduce((a, v) => a + (+v.cartons || 0), 0))}</tr><tr>${kpi("Owed by all shops", esc(owedTxt))}</tr></table>
+  ${sec("Drivers", rows.length, rows.length ? `<table width="100%" cellspacing="0">${"<tr>" + th("Driver") + th("Vehicle") + th("Visited") + th("Cartons") + th("Sales") + th("Collected") + th("Tracking") + th("Location gaps") + "</tr>"}
+    ${rows.map(x => "<tr>" + td(`<b>${esc(x.d.name)}</b>`) + td(esc(x.veh ? x.veh.plate : "—")) + td(`${x.done}/${x.planned}${x.n > x.done ? ` <span style="color:${MUTE}">(+${x.n - x.done})</span>` : ""}`) + td(x.ctn) + td(esc(x.sale)) + td(esc(x.col)) + td(esc(x.track)) + td(esc(x.gaps || "—"), x.gaps ? `color:${RED}` : "") + "</tr>").join("")}</table>` : list([]))}
   ${sec("Planned shops not visited", missed.length, list(missed.map(x => `<b>${esc(x.s.name || "?")}</b> · ${esc(x.s.zone || "")} · ${esc(x.d.name || "")}`)))}
-  ${sec("Flagged entries (made away from the shop)", flagged.length, list(flagged.map(v => `<b>${esc(S(v.shopId).name)}</b> · ${esc(D(v.driverId).name)} · ${v.dist == null ? "location unknown" : v.dist + " m from shop"} · ${esc(v.note || "")}`)))}
+  ${sec("Flagged entries (made away from the shop)", flagged.length, list(flagged.map(v => `<b>${esc(S(v.shopId).name)}</b> · ${esc(D(v.driverId).name)} · ${v.photoOld ? "old photo · " : ""}${v.dist == null ? "location unknown" : v.dist + " m from shop"} · ${esc(v.note || "")}`)))}
   ${sec("Unplanned visits", unplanned.length, list(unplanned.map(v => `<b>${esc(S(v.shopId).name)}</b> · ${esc(D(v.driverId).name)} · ${esc(v.time)}`)))}
   ${sec("Waiting for office action", pending.length + pb.length, list([...pending.map(s => `New shop: <b>${esc(s.name)}</b> (added by ${esc(D(s.addedBy).name)})`), ...pb.map(s => `Opening balance: <b>${esc(s.name)}</b> ${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))} (entered by ${esc(D(s.proposedBalance.by).name)})`)]))}
   <p style="margin-top:26px;font-size:12px;color:${MUTE};border-top:1px solid ${LINE};padding-top:10px">Full details: <a href="https://msg-route-fleet.web.app" style="color:${RED}">msg-route-fleet.web.app</a>. Location gaps = more than ${GAP_MIN} minutes without a position during the working day.<br>MSG Group of Companies · automatic report</p></div>`;
@@ -72,6 +78,7 @@ const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:720px
 const to = [...new Set([...OWNERS, ...users.filter(u => u.dailyReport && u.email && ["admin", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
 const subject = `MSG Daily report – ${prettyDay}: ${done}/${planned} shops, collected ${tot(visits, "collected")}`;
 if (DRY) { (await import("node:fs")).writeFileSync("report.html", html.replace("cid:logo", "../app/img/msg-mark.png")); console.log(subject, "\nTo:", to.join(", ")); process.exit(0); }
+if (!SMTP_USER || !SMTP_PASS) { console.log("REPORT_SMTP_USER / REPORT_SMTP_PASS not set - email not sent"); process.exit(0); }
 const tx = nodemailer.createTransport({ service: "gmail", auth: { user: SMTP_USER, pass: SMTP_PASS } });
 await tx.sendMail({ from: `"MSG Route & Fleet" <${SMTP_USER}>`, to: to.join(", "), subject, html,
   attachments: [{ filename: "msg.png", path: new URL("../app/img/msg-mark.png", import.meta.url).pathname, cid: "logo" }] });

@@ -60,6 +60,13 @@ service cloud.firestore {
       allow create: if isStaff() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
+    // shop photos (compressed JPEG, stored as text): visit photos use the visit id, new-shop photos "shop-<id>"
+    match /photos/{id} {
+      allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
+      allow create: if (isStaff() || (isDriver() && request.resource.data.driverId == myDriver()))
+        && request.resource.data.img is string && request.resource.data.img.size() < 400000;
+      allow delete: if isAdmin();
+    }
     match /positions/{driverId} {
       allow read: if canView() || (signedIn() && driverId == myDriver());
       allow write: if isAdmin() || (signedIn() && driverId == myDriver());
