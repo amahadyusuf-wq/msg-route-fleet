@@ -61,6 +61,12 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
     // shop photos (compressed JPEG, stored as text): visit photos use the visit id, new-shop photos "shop-<id>"
+    // cash handed in by drivers at the office (for cash reconciliation)
+    match /handovers/{id} {
+      allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
+      allow create, update: if isStaff();
+      allow delete: if isAdmin();
+    }
     match /photos/{id} {
       allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
       allow create: if (isStaff() || (isDriver() && request.resource.data.driverId == myDriver()))

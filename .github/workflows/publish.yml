@@ -35,21 +35,23 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE" ]; then
             echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/msg.jks"
             export MSG_KEYSTORE_FILE="$RUNNER_TEMP/msg.jks"
-            ./gradlew assembleRelease --no-daemon -q
-            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/msg-driver.apk"
+            ./gradlew assembleDriverRelease assembleOfficeRelease --no-daemon -q
+            cp app/build/outputs/apk/driver/release/app-driver-release.apk "$RUNNER_TEMP/msg-driver.apk"
+            cp app/build/outputs/apk/office/release/app-office-release.apk "$RUNNER_TEMP/msg-office.apk"
           else
             echo "::warning::ANDROID_KEYSTORE secret not set - building a test-signed APK"
-            ./gradlew assembleDebug --no-daemon -q
-            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/msg-driver.apk"
+            ./gradlew assembleDriverDebug assembleOfficeDebug --no-daemon -q
+            cp app/build/outputs/apk/driver/debug/app-driver-debug.apk "$RUNNER_TEMP/msg-driver.apk"
+            cp app/build/outputs/apk/office/debug/app-office-debug.apk "$RUNNER_TEMP/msg-office.apk"
           fi
       - name: Publish the APK as a GitHub release (fixed download link)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view driver-app >/dev/null 2>&1; then
-            gh release upload driver-app "$RUNNER_TEMP/msg-driver.apk" --clobber
+            gh release upload driver-app "$RUNNER_TEMP/msg-driver.apk" "$RUNNER_TEMP/msg-office.apk" --clobber
           else
-            gh release create driver-app "$RUNNER_TEMP/msg-driver.apk" --title "MSG Driver app (Android)" \
+            gh release create driver-app "$RUNNER_TEMP/msg-driver.apk" "$RUNNER_TEMP/msg-office.apk" --title "MSG Driver app (Android)" \
               --notes "Latest MSG Driver app. Install on Android: download, open, allow installing from this source." --latest
           fi
 

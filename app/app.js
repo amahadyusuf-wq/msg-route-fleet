@@ -19,7 +19,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && (user.role === "admin" || user.role === "office");
 const ROLE = { admin: "Admin", office: "Office", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -453,26 +453,65 @@ function exportCSV() {
 
 /* ---------- REPORTS ---------- */
 function reportsView() {
-  const from = reportsView.from || S.today(), to = reportsView.to || S.today();
-  const vs = S.all("visits").filter(v => v.date >= from && v.date <= to);
-  const byDriver = S.all("drivers").map(d => ({ d, tt: totals(vs.filter(v => v.driverId === d.id)), n: vs.filter(v => v.driverId === d.id).length }));
-  const byZone = C.ZONES.map(z => ({ z, tt: totals(vs.filter(v => (S.get("shops", v.shopId) || {}).zone === z)) }));
-  const owing = S.all("shops").filter(owes).sort((a, b) => (bal(b).USD || 0) - (bal(a).USD || 0));
-  const maxUSD = Math.max(1, ...byDriver.map(x => x.tt.USD.sale));
+  const r = reportsView.st || (reportsView.st = { kind: "daily", ref: S.today(), from: S.today(), to: S.today(), driver: "" });
+  const p = r.kind === "custom" ? { from: r.from <= r.to ? r.from : r.to, to: r.from <= r.to ? r.to : r.from } : MSGReport.period(r.kind, r.ref);
+  const d = { kind: r.kind, from: p.from, to: p.to, driverId: r.driver || null, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"),
+    visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", generatedAt: Date.now() };
+  const rep = MSGReport.build(d);
+  reportsView.last = { rep, name: `MSG ${r.driver ? "Driver sheet " + ((S.get("drivers", r.driver) || {}).name || "") : MSGReport.TITLE[r.kind]} ${p.from}${p.to !== p.from ? " to " + p.to : ""}` };
+  const hs = S.all("handovers").filter(h => h.date >= p.from && h.date <= p.to && (!r.driver || h.driverId === r.driver)).sort((a, b) => (b.date + b.at) > (a.date + a.at) ? 1 : -1);
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
   $("#main").innerHTML = `
   <div class="page">
-    <div class="head"><h1>${t("Reports")}</h1><div class="actions"><label class="inl">${t("From")} <input type="date" id="rf" value="${from}"></label><label class="inl">${t("To")} <input type="date" id="rt" value="${to}"></label></div></div>
-    <h2>${t("Sales by driver (USD)")}</h2>
-    <div class="bars">${byDriver.map(x => `<div class="b"><span>${esc(x.d.name)}</span><div><i style="width:${Math.round(x.tt.USD.sale / maxUSD * 100)}%"></i></div><b>${esc(money(x.tt.USD.sale, "USD"))}</b><small>${t("{n} visits · collected {c}", { n: x.n, c: esc(money(x.tt.USD.col, "USD")) })} · ${t("{n} cartons", { n: x.tt.cartons })}</small></div>`).join("")}</div>
-    <div class="two">
-      <div><h2>${t("By zone")}</h2><table class="tbl"><thead><tr><th>${t("Zone")}</th><th class="num">${t("Cartons")}</th><th class="num">${t("Sales")}</th><th class="num">${t("Collected")}</th></tr></thead><tbody>
-        ${byZone.map(x => `<tr><td>${esc(x.z)}</td><td class="num">${x.tt.cartons}</td><td class="num">${esc(fmtTot(x.tt, "sale"))}</td><td class="num">${esc(fmtTot(x.tt, "col"))}</td></tr>`).join("")}</tbody></table></div>
-      <div><h2>${t("Shops that owe money")} <span class="count">${owing.length}</span></h2><table class="tbl"><thead><tr><th>${t("Shop")}</th><th class="num">${t("Owed")}</th></tr></thead><tbody>
-        ${owing.map(s => `<tr><td>${esc(s.name)}<br><small class="muted">${esc(s.phone)}</small></td><td class="num owe">${esc(money(bal(s).USD, "USD"))}${bal(s).SLSH ? "<br>" + esc(money(bal(s).SLSH, "SLSH")) : ""}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">${t("No outstanding balances.")}</td></tr>`}</tbody></table></div>
+    <div class="head"><h1>${t("Reports")}</h1>
+      <div class="actions"><button class="btn primary" data-act="printrep">${t("Download PDF / Print")}</button>${canEdit() ? `<button class="btn" data-act="addcash">${t("+ Cash received")}</button>` : ""}</div></div>
+    <div class="rbar">
+      <select id="rk">${opt("daily", t("Daily"), r.kind)}${opt("weekly", t("Weekly (Sat–Fri)"), r.kind)}${opt("monthly", t("Monthly"), r.kind)}${opt("custom", t("Custom dates"), r.kind)}</select>
+      ${r.kind === "custom" ? `<label class="inl">${t("From")} <input type="date" id="rf" value="${r.from}"></label><label class="inl">${t("To")} <input type="date" id="rt" value="${r.to}"></label>`
+        : `<button class="btn ghost sm" data-act="rprev">‹</button><input type="date" id="rref" value="${r.ref}"><button class="btn ghost sm" data-act="rnext">›</button>`}
+      <select id="rd">${opt("", t("All drivers"), r.driver)}${S.all("drivers").map(x => opt(x.id, t("Driver sheet: {n}", { n: x.name }), r.driver)).join("")}</select>
     </div>
+    <style>${rep.css}</style><div id="rptBox">${rep.html}</div>
+    <div class="card"><b>${t("Cash received from drivers")} <span class="count">${hs.length}</span></b>
+      <p class="muted small">${t("Record the cash each driver hands in at the office. The report compares it with the cash collected from shops.")}</p>
+      <table class="tbl"><thead><tr><th>${t("Date")}</th><th>${t("Driver")}</th><th class="num">${t("Amount")}</th><th>${t("Note")}</th><th>${t("Received by")}</th><th></th></tr></thead><tbody>
+      ${hs.map(h => `<tr><td>${esc(h.date)}</td><td>${esc((S.get("drivers", h.driverId) || {}).name || "?")}</td><td class="num">${esc(money(h.amount, h.currency))}</td><td>${esc(h.note || "")}</td><td>${esc(h.by || "")}</td>
+        <td class="row-act">${isAdminRole() ? `<button class="btn ghost sm" data-act="delcash" data-id="${esc(h.id)}">${t("Delete")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("Nothing recorded for this period.")}</td></tr>`}</tbody></table></div>
   </div>`;
-  $("#rf").onchange = e => { reportsView.from = e.target.value; reportsView(); };
-  $("#rt").onchange = e => { reportsView.to = e.target.value; reportsView(); };
+  const re = () => reportsView();
+  $("#rk").onchange = e => { r.kind = e.target.value; re(); };
+  $("#rd").onchange = e => { r.driver = e.target.value; re(); };
+  if ($("#rref")) $("#rref").onchange = e => { if (e.target.value) { r.ref = e.target.value; re(); } };
+  if ($("#rf")) { $("#rf").onchange = e => { r.from = e.target.value; re(); }; $("#rt").onchange = e => { r.to = e.target.value; re(); }; }
+}
+function stepReport(dir) {
+  const r = reportsView.st; if (!r) return;
+  if (r.kind === "monthly") { const d = new Date(r.ref.slice(0, 8) + "15T12:00:00Z"); d.setUTCMonth(d.getUTCMonth() + dir); r.ref = d.toISOString().slice(0, 10); }
+  else r.ref = MSGReport.addDays(r.ref, dir * (r.kind === "weekly" ? 7 : 1));
+  reportsView();
+}
+function printReport() {
+  const L = reportsView.last; if (!L) return;
+  let pa = $("#printArea"); if (!pa) { pa = document.createElement("div"); pa.id = "printArea"; document.body.appendChild(pa); }
+  pa.innerHTML = `<style>${L.rep.css}</style>${L.rep.html}`;
+  const old = document.title; document.title = L.name;
+  setTimeout(() => {
+    if (window.MSGNative && window.MSGNative.print) window.MSGNative.print(L.name); else window.print();
+    setTimeout(() => { document.title = old; }, 1500);
+  }, 150);
+}
+function cashForm() {
+  const drv = S.all("drivers").filter(x => x.active !== false), r = reportsView.st || {};
+  modal(`<h2>${t("Cash received from driver")}</h2><form id="f">
+    <label>${t("Driver")}<select name="driverId" required>${drv.map(x => `<option value="${esc(x.id)}" ${x.id === r.driver ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+    <div class="row"><label>${t("Date")}<input type="date" name="date" value="${S.today()}" required></label>
+    <label>${t("Currency")}<select name="currency">${C.CURRENCIES.map(c => `<option>${c}</option>`).join("")}</select></label></div>
+    <label>${t("Amount received")}<input name="amount" type="number" step="any" min="0.01" required inputmode="decimal"></label>
+    <label>${t("Note")}<input name="note" placeholder="${t("e.g. receipt number")}"></label>
+    <div class="btns"><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    S.upsert("handovers", { date: f.date, driverId: f.driverId, amount: +f.amount, currency: f.currency, note: f.note.trim(), by: user.name, at: Date.now() });
+    closeModal(); toast(t("Cash recorded")); VIEWS[view](); };
 }
 
 /* ---------- SETTINGS ---------- */
@@ -486,6 +525,8 @@ function settingsView() {
     <div class="card"><b>${t("MSG Driver app (Android)")}</b><p class="muted">${t("Drivers install this app once. It tracks their location in the background during work, even when the screen is off.")}</p>
       <a class="btn primary" href="${esc(apk)}">${t("Download the Android app")}</a>
       <p class="muted small">${t("Send this link to drivers by WhatsApp:")}<br><code>${esc(apk)}</code></p></div>
+    <div class="card"><b>${t("MSG Office app (Android)")}</b><p class="muted">${t("For admins, office staff and management: the same screens as this website, as an app. Sign in with email and password. It never tracks location.")}</p>
+      <a class="btn" href="${esc(new URL(C.OFFICE_APK_URL || "/office-app", location.href).href)}">${t("Download the office app")}</a></div>
     <div class="card"><b>${t("Route zones (Hargeisa)")}</b><ul class="list">${C.ZONES.map(z => `<li><b>${esc(z)}</b><small>${esc((C.ZONE_AREAS || {})[z] || "")}</small></li>`).join("")}</ul></div>
     <div class="card"><b>${t("Backup")}</b><p class="muted">${t("Download all data as a file, or restore from a backup.")}</p>
       <div class="btns"><button class="btn" data-act="backup">${t("Download backup")}</button><label class="btn">${t("Restore…")}<input type="file" id="restore" accept=".json" hidden></label></div></div>
@@ -693,6 +734,11 @@ document.addEventListener("click", async e => {
     case "newshop": newShopForm(); break;
     case "findshop": findShopForm(); break;
     case "photo": showPhoto(id, b.dataset.title); break;
+    case "printrep": printReport(); break;
+    case "rprev": stepReport(-1); break;
+    case "rnext": stepReport(1); break;
+    case "addcash": cashForm(); break;
+    case "delcash": if (confirm(t("Delete this cash entry?"))) { S.remove("handovers", id); VIEWS[view](); } break;
     case "pbok": { const s = S.get("shops", id), pb = s.proposedBalance, b = { ...bal(s) }; b[pb.currency] = (Number(b[pb.currency]) || 0) + Number(pb.amount); S.upsert("shops", { id, balance: b, proposedBalance: null }); toast(t("Balance confirmed")); break; }
     case "pbno": S.upsert("shops", { id, proposedBalance: null }); toast(t("Balance rejected")); break;
     case "approve": approveForm(S.get("shops", id)); break;

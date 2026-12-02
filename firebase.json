@@ -22,6 +22,11 @@
         "type": 302
       },
       {
+        "source": "/office-app",
+        "destination": "https://github.com/amahadyusuf-wq/msg-route-fleet/releases/latest/download/msg-office.apk",
+        "type": 302
+      },
+      {
         "source": "/app",
         "destination": "/driver-app",
         "type": 302

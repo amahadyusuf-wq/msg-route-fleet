@@ -4,7 +4,7 @@
 //   cloud – Firebase Auth + Firestore (shared live data, secure logins, offline cache)
 (function () {
   const C = window.MSG_CONFIG;
-  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks"];
+  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers"];
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const listeners = [];
@@ -60,6 +60,7 @@
     let db; const photos = {};
     try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
     if (!db) db = seed();
+    COLS.forEach(c => db[c] = db[c] || []);
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {} };
     const changed = () => { save(); emit(); };
     save();
@@ -76,9 +77,9 @@
       addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
       setPositionStatus(driverId, f) { const x = db.positions.find(p => p.driverId === driverId); if (x) Object.assign(x, f); else db.positions.push({ id: driverId, driverId, at: Date.now(), ...f }); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
-      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], sample: false }; changed(); },
+      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], sample: false }; changed(); },
       resetDemo() { db = seed(); changed(); },
-      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], ...d, sample: false }; changed(); return Promise.resolve(); },
+      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], handovers: [], ...d, sample: false }; changed(); return Promise.resolve(); },
       isSample: () => !!db.sample,
       // demo "login": pick a role from a list
       signIn: who => Promise.resolve(who === "admin" ? { role: "admin", name: "Office admin" } : { role: "driver", driverId: who, name: (db.drivers.find(d => d.id === who) || {}).name }),
@@ -95,7 +96,7 @@
     const app = firebase.initializeApp(C.FIREBASE);
     const fs = firebase.firestore(), auth = firebase.auth();
     fs.enablePersistence({ synchronizeTabs: true }).catch(() => {}); // offline cache for weak networks
-    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [] };
+    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [] };
     let unsubs = [], profile = null, readyRes;
     const readyP = new Promise(r => readyRes = r);
     const admins = (C.ADMIN_EMAILS || []).map(e => e.toLowerCase());
@@ -113,11 +114,13 @@
         const from = new Date(Date.now() - (C.HISTORY_DAYS || 120) * 864e5).toISOString().slice(0, 10);
         listen("routes", c("routes").where("date", ">=", from));
         listen("visits", c("visits").where("date", ">=", from));
+        listen("handovers", c("handovers").where("date", ">=", from));
         listen("positions", c("positions"));
         listen("tracks", c("tracks").where("date", "==", today()));
       } else {
         listen("routes", c("routes").where("driverId", "==", profile.driverId));
         listen("visits", c("visits").where("driverId", "==", profile.driverId));
+        listen("handovers", c("handovers").where("driverId", "==", profile.driverId));
         unsubs.push(c("positions").doc(profile.driverId).onSnapshot(d => { db.positions = d.exists ? [{ id: d.id, ...d.data() }] : []; emit(); }, () => {}));
       }
     }
