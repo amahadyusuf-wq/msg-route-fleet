@@ -28,22 +28,6 @@ android {
             }
         }
     }
-    // two apps from one code base: MSG Driver (tracked) and MSG Office (admin, office and management)
-    flavorDimensions "role"
-    productFlavors {
-        driver {
-            dimension "role"
-            applicationId "com.msggroup.driver"
-            resValue "string", "app_name", "MSG Driver"
-            resValue "string", "title_activity_main", "MSG Driver"
-        }
-        office {
-            dimension "role"
-            applicationId "com.msggroup.office"
-            resValue "string", "app_name", "MSG Office"
-            resValue "string", "title_activity_main", "MSG Office"
-        }
-    }
     buildTypes {
         release {
             if (System.getenv("MSG_KEYSTORE_FILE")) { signingConfig signingConfigs.release }

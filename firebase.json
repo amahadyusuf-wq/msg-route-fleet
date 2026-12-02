@@ -17,39 +17,39 @@
     ],
     "redirects": [
       {
+        "source": "/app",
+        "destination": "https://github.com/amahadyusuf-wq/msg-route-fleet/releases/latest/download/msg-route-fleet.apk",
+        "type": 302
+      },
+      {
         "source": "/driver-app",
-        "destination": "https://github.com/amahadyusuf-wq/msg-route-fleet/releases/latest/download/msg-driver.apk",
+        "destination": "/app",
         "type": 302
       },
       {
         "source": "/office-app",
-        "destination": "https://github.com/amahadyusuf-wq/msg-route-fleet/releases/latest/download/msg-office.apk",
+        "destination": "/app",
         "type": 302
       },
       {
-        "source": "/app",
-        "destination": "/driver-app",
-        "type": 302
+        "source": "/driver",
+        "destination": "/",
+        "type": 301
       },
       {
         "source": "/driver/",
-        "destination": "/driver",
+        "destination": "/",
+        "type": 301
+      },
+      {
+        "source": "/office",
+        "destination": "/",
         "type": 301
       },
       {
         "source": "/office/",
-        "destination": "/office",
+        "destination": "/",
         "type": 301
-      }
-    ],
-    "rewrites": [
-      {
-        "source": "/driver",
-        "destination": "/index.html"
-      },
-      {
-        "source": "/office",
-        "destination": "/index.html"
       }
     ]
   },

@@ -17,8 +17,7 @@ window.MSG_CONFIG = {
   HISTORY_DAYS: 120,
   TRACK_POSITION_SECONDS: 60,       // live position update interval
   TRACK_HISTORY_SECONDS: 300,       // trail point interval (today's trail on the map)
-  APK_URL: "https://msg-route-fleet.web.app/driver-app",
-  OFFICE_APK_URL: "https://msg-route-fleet.web.app/office-app",                // how many days of visits the office dashboard loads
+  APK_URL: "https://msg-route-fleet.web.app/app",   // one Android app for drivers, office and management                // how many days of visits the office dashboard loads
   // Traccar server for live tracking (Stage 3). Example: "https://track.msggroup.example"
   TRACCAR_URL: null,
   CITY_CENTER: [9.5600, 44.0650],   // Hargeisa

@@ -24,24 +24,13 @@ const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
 
-if (window.PORTAL === "driver" && !T.chosen()) T.set("so");
 /* ---------- LANGUAGE ---------- */
 function langButton() { return `<button class="btn ghost sm lang" data-act="lang">${T.lang === "so" ? "English" : "Soomaali"}</button>`; }
 function applyStatic() {
   document.documentElement.lang = T.lang;
   document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
   $("#langLogin").innerHTML = langButton();
-  const P = window.PORTAL || "", dl = $("#dlApp"), dlo = $("#dlOffice");
-  if (dl) { dl.hidden = NATIVE || P === "office"; dl.href = C.APK_URL; }
-  if (dlo) { dlo.hidden = NATIVE || P === "driver"; dlo.href = C.OFFICE_APK_URL || "/office-app"; }
-  if (P) {   // own sign-in screen for /driver and /office
-    $("#loginTitle").textContent = P === "driver" ? "MSG Driver" : "MSG Office";
-    $("#lblId").textContent = t(P === "driver" ? "Phone number" : "Email");
-    $("#lblPw").textContent = t(P === "driver" ? "6-digit PIN" : "Password");
-    const id = $("#loginId"), pw = $("#loginPw");
-    id.type = P === "driver" ? "tel" : "email"; id.inputMode = P === "driver" ? "tel" : "email"; pw.inputMode = P === "driver" ? "numeric" : "text";
-    $("#loginHint").textContent = P === "driver" ? t("Use your phone number and the 6-digit PIN given by the office.") : t("For office staff and management. Drivers sign in at the driver link.");
-  }
+  const dl = $("#dlApp"); if (dl) { dl.hidden = NATIVE; dl.href = C.APK_URL; }
 }
 
 /* ---------- LOGIN ---------- */
@@ -188,7 +177,7 @@ function mapView() {
       <h3>${t("Drivers")}</h3><div id="drvList"></div>
       <h3>${t("Legend")}</h3>
       <div class="legend"><span class="dot done"></span>${t("Visited today")}<span class="dot planned"></span>${t("Planned, not yet visited")}<span class="dot none"></span>${t("Not on today's routes")}<span class="dot drv"></span>${t("Driver position")}<span class="trail"></span>${t("Today's trail")}</div>
-      <p class="muted small">${t("Drivers using the MSG Driver app are tracked continuously during work. In a browser, location is only sent while the page is open.")}</p>
+      <p class="muted small">${t("Drivers using the MSG Route & Fleet app are tracked continuously during work. In a browser, location is only sent while the page is open.")}</p>
     </aside>
   </div>`;
   map = L.map("map", { zoomControl: true }).setView(C.CITY_CENTER, 14);
@@ -533,12 +522,9 @@ function settingsView() {
     <h1>${t("Settings")}</h1>
     <div class="card"><b>${S.mode === "demo" ? t("Mode: demo (this browser only)") : t("Mode: cloud, shared live database")}</b>
       <p class="muted">${S.mode === "demo" ? t("In demo mode each phone or computer keeps its own copy of the data.") : t("The office and all drivers share one live database with secure logins.")}</p></div>
-    <div class="card"><b>${t("MSG Driver app (Android)")}</b><p class="muted">${t("Drivers install this app once. It tracks their location in the background during work, even when the screen is off.")}</p>
+    <div class="card"><b>${t("MSG Route & Fleet app (Android)")}</b><p class="muted">${t("One app for everyone: drivers, office staff and management. What each person sees and can do depends on their role. Only drivers are tracked, in the background during work.")}</p>
       <a class="btn primary" href="${esc(apk)}">${t("Download the Android app")}</a>
-      <p class="muted small">${t("Send this link to drivers by WhatsApp:")}<br><code>${esc(apk)}</code></p></div>
-    <div class="card"><b>${t("Web links")}</b><p class="muted">${t("Office staff and management: {o} · Drivers: {d}", { o: esc(location.origin + "/office"), d: esc(location.origin + "/driver") })}</p></div>
-    <div class="card"><b>${t("MSG Office app (Android)")}</b><p class="muted">${t("For admins, office staff and management: the same screens as this website, as an app. Sign in with email and password. It never tracks location.")}</p>
-      <a class="btn" href="${esc(new URL(C.OFFICE_APK_URL || "/office-app", location.href).href)}">${t("Download the office app")}</a></div>
+      <p class="muted small">${t("Send these links by WhatsApp:")}<br>${t("App")}: <code>${esc(apk)}</code><br>${t("Website")}: <code>${esc(location.origin)}</code></p></div>
     <div class="card"><b>${t("Route zones (Hargeisa)")}</b><ul class="list">${C.ZONES.map(z => `<li><b>${esc(z)}</b><small>${esc((C.ZONE_AREAS || {})[z] || "")}</small></li>`).join("")}</ul></div>
     <div class="card"><b>${t("Backup")}</b><p class="muted">${t("Download all data as a file, or restore from a backup.")}</p>
       <div class="btns"><button class="btn" data-act="backup">${t("Download backup")}</button><label class="btn">${t("Restore…")}<input type="file" id="restore" accept=".json" hidden></label></div></div>
@@ -562,9 +548,9 @@ function myRouteView() {
     <h1>${t("My route today")}</h1>
     <p class="muted">${v ? t("Vehicle") + " " + esc(v.plate) + " · " : ""}${r ? t("{n} shops", { n: ids.length }) : t("No route assigned yet. Contact the office.")}</p>
     <div class="share ${on ? "on" : ""}"><div><b>${on ? t("Location sharing is on") : t("Location sharing is off")}</b>
-      <small>${NATIVE ? t("Keep this on during work. It keeps working when the screen is off.") : t("Works only while this page is open. Install the MSG Driver app for all-day tracking.")}</small></div>
+      <small>${NATIVE ? t("Keep this on during work. It keeps working when the screen is off.") : t("Works only while this page is open. Install the MSG Route & Fleet app for all-day tracking.")}</small></div>
       ${NATIVE && on ? "" : `<button class="btn ${on ? "" : "primary"}" data-act="share">${on ? t("Stop") : t("Start")}</button>`}</div>
-    ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Driver app (Android)")}</a></p>` : ""}
+    ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Route & Fleet app (Android)")}</a></p>` : ""}
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div><div class="kpi"><small>${t("Cartons")}</small><b>${tt.cartons}</b></div></div>
     <div class="btns" style="margin:4px 0 12px"><button class="btn" data-act="findshop">${t("Find a shop")}</button><button class="btn" data-act="newshop">${t("+ New shop here")}</button></div>

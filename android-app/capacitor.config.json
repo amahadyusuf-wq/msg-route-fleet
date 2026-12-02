@@ -1,6 +1,8 @@
 {
   "appId": "com.msggroup.driver",
-  "appName": "MSG Driver",
+  "appName": "MSG Route & Fleet",
   "webDir": "www",
-  "android": { "allowMixedContent": false }
+  "android": {
+    "allowMixedContent": false
+  }
 }
