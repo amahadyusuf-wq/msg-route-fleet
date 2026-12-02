@@ -23,5 +23,14 @@ window.MSG_CONFIG = {
   CITY_CENTER: [9.5600, 44.0650],   // Hargeisa
   VISIT_RADIUS_M: 100,              // a visit counts only within this distance of the shop pin
   CURRENCIES: ["USD", "SLSH"],
-  ZONES: ["Zone A – Centre", "Zone B – East", "Zone C – West", "Zone D – North", "Zone E – South"]
+  LOC_ACCURACY_M: 50,               // a driver can save a shop's location only when the phone's GPS is this accurate
+  // Hargeisa route zones, built from the city's official districts (degmooyin)
+  ZONES: ["Zone 1 – Koodbuur", "Zone 2 – 26 June", "Zone 3 – Gacan Libaax", "Zone 4 – Axmed Dhagax", "Zone 5 – Maxamuud Haybe & Maxamed Mooge"],
+  ZONE_AREAS: {
+    "Zone 1 – Koodbuur": "Degmada Ibraahim Koodbuur – e.g. Koodbuur, Jigjiga Yar",
+    "Zone 2 – 26 June": "Degmada 26 June",
+    "Zone 3 – Gacan Libaax": "Degmada Gacan Libaax – e.g. New Hargeisa, Daami, Sheekh Madar",
+    "Zone 4 – Axmed Dhagax": "Degmada Axmed Dhagax – e.g. Siinaay",
+    "Zone 5 – Maxamuud Haybe & Maxamed Mooge": "Degmooyinka Maxamuud Haybe iyo Maxamed Mooge – e.g. Digaale, Boodhari"
+  }
 };

@@ -170,7 +170,7 @@
       async createStaffLogin(email, pw, name, role) {
         const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
         const cred = await sec.auth().createUserWithEmailAndPassword(email.toLowerCase(), pw);
-        await fs.collection("users").doc(cred.user.uid).set({ role: role === "admin" ? "admin" : "office", name, email: email.toLowerCase() });
+        await fs.collection("users").doc(cred.user.uid).set({ role: ["admin", "viewer"].includes(role) ? role : "office", name, email: email.toLowerCase() });
         await sec.auth().signOut();
       },
       setUserRole: (uid, role) => fs.collection("users").doc(uid).set({ role }, { merge: true }),

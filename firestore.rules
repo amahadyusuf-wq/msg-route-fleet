@@ -1,6 +1,6 @@
 rules_version = '2';
 // MSG Route & Fleet — security rules
-// Admin: everything. Office: plans routes, manages shops/vehicles, sees all records; cannot manage logins or delete.
+// Admin: everything. Viewer (management): reads everything, writes nothing. Office: plans routes, manages shops/vehicles, sees all records; cannot manage logins or delete.
 // Driver: sees shops, his own route, visits and position; adds visits; proposes new shops (pending approval);
 // may only update a shop's balance / last visit, and set its location once if it has none.
 service cloud.firestore {
@@ -14,6 +14,9 @@ service cloud.firestore {
         || (hasProfile() && profile().role == 'admin'));
     }
     function isStaff() { return isAdmin() || (signedIn() && hasProfile() && profile().role == 'office'); }
+    function canView() { return isStaff() || (signedIn() && hasProfile() && profile().role == 'viewer'); }   // viewer = management, read only
+    function isDriver() { return signedIn() && hasProfile() && profile().role == 'driver'; }
+    function wasEmpty(k) { return !(k in changed()) || resource.data.get(k, '') == ''; }
     function myDriver() { return hasProfile() ? profile().driverId : ''; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
@@ -24,21 +27,26 @@ service cloud.firestore {
     match /shops/{id} {
       allow read: if signedIn();
       allow create: if isStaff()
-        || (signedIn() && request.resource.data.status == 'pending' && request.resource.data.addedBy == myDriver());
+        || (isDriver() && request.resource.data.status == 'pending' && request.resource.data.addedBy == myDriver());
       allow update: if isStaff()
-        || (signedIn() && changed().hasOnly(['balance', 'lastVisit']))
-        || (signedIn() && changed().hasOnly(['lat', 'lng']) && resource.data.get('lat', null) == null);
+        || (isDriver() && changed().hasOnly(['balance', 'lastVisit']))
+        // location: only once, when the shop has none (office can reset it)
+        || (isDriver() && changed().hasOnly(['lat', 'lng', 'locBy', 'locAt']) && resource.data.get('lat', null) == null)
+        // missing contact details: driver may fill empty fields only, never overwrite
+        || (isDriver() && changed().hasOnly(['owner', 'phone', 'notes', 'infoBy']) && wasEmpty('owner') && wasEmpty('phone') && wasEmpty('notes'))
+        // money owed from before: only proposed; the office confirms
+        || (isDriver() && changed().hasOnly(['proposedBalance']) && request.resource.data.proposedBalance.by == myDriver());
       allow delete: if isAdmin();
     }
     match /drivers/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
     match /vehicles/{id} { allow read: if signedIn(); allow create, update: if isStaff(); allow delete: if isAdmin(); }
     match /routes/{id} {
-      allow read: if isStaff() || (signedIn() && resource.data.driverId == myDriver());
+      allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
       allow create, update: if isStaff();
       allow delete: if isAdmin();
     }
     match /visits/{id} {
-      allow read: if isStaff() || (signedIn() && resource.data.driverId == myDriver());
+      allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
       allow create: if isStaff() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
@@ -48,12 +56,12 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
     match /tracks/{id} {
-      allow read: if isStaff() || (signedIn() && resource.data.driverId == myDriver());
+      allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
       allow create: if isStaff() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
     match /positions/{driverId} {
-      allow read: if isStaff() || (signedIn() && driverId == myDriver());
+      allow read: if canView() || (signedIn() && driverId == myDriver());
       allow write: if isAdmin() || (signedIn() && driverId == myDriver());
     }
   }
