@@ -272,7 +272,7 @@
     "Download PDF / Print": "Soo deji PDF / Daabac",
     "+ Cash received": "+ Lacag la helay",
     "Daily": "Maalinle",
-    "Weekly (Sat–Fri)": "Toddobaadle (Sab–Jim)",
+    "Weekly (ends Thursday)": "Toddobaadle (wuxuu ku dhammaadaa Khamiista)",
     "Monthly": "Bille",
     "Custom dates": "Taariikho kale",
     "All drivers": "Darawallada oo dhan",

@@ -14,9 +14,9 @@
   const curTxt = o => CUR.filter(c => o[c]).map(c => money(o[c], c)).join(" + ") || "$0";
   const sum = (l, f) => l.reduce((a, x) => a + (+f(x) || 0), 0);
 
-  // period helpers (Somaliland week: Saturday – Friday)
+  // period helpers: the MSG work week ends on Thursday (Friday is the weekend), so a week runs Friday – Thursday
   function period(kind, ref) {
-    if (kind === "weekly") { const wd = new Date(ref + "T12:00:00Z").getUTCDay(); const from = addDays(ref, -((wd + 1) % 7)); return { from, to: addDays(from, 6) }; }
+    if (kind === "weekly") { const wd = new Date(ref + "T12:00:00Z").getUTCDay(); const from = addDays(ref, -((wd + 2) % 7)); return { from, to: addDays(from, 6) }; }
     if (kind === "monthly") { const from = ref.slice(0, 8) + "01"; const n = new Date(Date.UTC(+ref.slice(0, 4), +ref.slice(5, 7), 0)).getUTCDate(); return { from, to: ref.slice(0, 8) + String(n).padStart(2, "0") }; }
     return { from: ref, to: ref };
   }

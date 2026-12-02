@@ -466,7 +466,7 @@ function reportsView() {
     <div class="head"><h1>${t("Reports")}</h1>
       <div class="actions"><button class="btn primary" data-act="printrep">${t("Download PDF / Print")}</button>${canEdit() ? `<button class="btn" data-act="addcash">${t("+ Cash received")}</button>` : ""}</div></div>
     <div class="rbar">
-      <select id="rk">${opt("daily", t("Daily"), r.kind)}${opt("weekly", t("Weekly (Sat–Fri)"), r.kind)}${opt("monthly", t("Monthly"), r.kind)}${opt("custom", t("Custom dates"), r.kind)}</select>
+      <select id="rk">${opt("daily", t("Daily"), r.kind)}${opt("weekly", t("Weekly (ends Thursday)"), r.kind)}${opt("monthly", t("Monthly"), r.kind)}${opt("custom", t("Custom dates"), r.kind)}</select>
       ${r.kind === "custom" ? `<label class="inl">${t("From")} <input type="date" id="rf" value="${r.from}"></label><label class="inl">${t("To")} <input type="date" id="rt" value="${r.to}"></label>`
         : `<button class="btn ghost sm" data-act="rprev">‹</button><input type="date" id="rref" value="${r.ref}"><button class="btn ghost sm" data-act="rnext">›</button>`}
       <select id="rd">${opt("", t("All drivers"), r.driver)}${S.all("drivers").map(x => opt(x.id, t("Driver sheet: {n}", { n: x.name }), r.driver)).join("")}</select>

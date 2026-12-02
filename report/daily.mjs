@@ -1,5 +1,5 @@
 // MSG Route & Fleet — scheduled reports (GitHub's free scheduler).
-// Every evening: daily report. On Fridays also the weekly report (Sat–Fri). On the last day of the month also the monthly report.
+// Every working evening: daily report. On Thursday night (end of the work week) also the weekly report. On the last day of the month also the monthly report.
 // Each email has a short summary in the body and the full branded report attached as a PDF.
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -26,8 +26,8 @@ const LOGO = here("../app/img/msg-mark.png");
 
 const today = process.env.REPORT_DATE || new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
 let kinds = ["daily"];
-const wd = new Date(today + "T12:00:00Z").getUTCDay();          // 5 = Friday, end of the Sat–Fri week
-if (wd === 5) kinds.push("weekly");
+const wd = new Date(today + "T12:00:00Z").getUTCDay();          // 4 = Thursday, end of the work week; 5 = Friday, weekend
+if (wd === 4) kinds.push("weekly");
 if (R.addDays(today, 1).slice(8) === "01") kinds.push("monthly");
 if (process.env.REPORT_KIND) kinds = [process.env.REPORT_KIND];
 
@@ -51,12 +51,14 @@ const tx = SMTP_USER && SMTP_PASS ? nodemailer.createTransport({ service: "gmail
 const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"].find(c => { try { execFileSync("which", [c], { stdio: "ignore" }); return true; } catch (e) { return false; } });
 
 for (const p of periods) {
+  if (p.kind === "daily" && wd === 5 && !process.env.REPORT_KIND && !visits.some(v => v.date === today)) { console.log("Friday with no activity - no daily report"); continue; }
   const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, generatedAt: Date.now() };
   const full = R.build({ ...data, logo: "file://" + LOGO });
   const mail = R.email({ ...data, logoCid: "logo" });
   const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}`;
   const htmlFile = here(`./${base}.html`), pdfFile = here(`./${base}.pdf`);
-  writeFileSync(htmlFile, `<!doctype html><html><head><meta charset="utf-8"><title>${base}</title><style>${full.css} body{margin:0}</style></head><body>${full.html}</body></html>`);
+  const banner = process.env.SAMPLE_BANNER ? `<div style="position:fixed;top:4mm;left:50%;transform:translateX(-50%);background:#e31e24;color:#fff;font:700 10px Arial;padding:1.5mm 4mm;border-radius:1mm;z-index:9">${process.env.SAMPLE_BANNER}</div>` : "";
+  writeFileSync(htmlFile, `<!doctype html><html><head><meta charset="utf-8"><title>${base}</title><style>${full.css} body{margin:0}</style></head><body>${banner}${full.html}</body></html>`);
   let pdf = null;
   if (chrome) {
     try { execFileSync(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer", "--allow-file-access-from-files", `--print-to-pdf=${pdfFile}`, "file://" + htmlFile], { stdio: "ignore", timeout: 90000 }); pdf = existsSync(pdfFile) ? pdfFile : null; }
