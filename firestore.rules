@@ -1,7 +1,8 @@
 rules_version = '2';
 // MSG Route & Fleet — security rules
-// Office admins: full access. Drivers: read shops/drivers/vehicles, their own routes, visits and position;
-// they may add their own visits and update only a shop's balance / lastVisit (done automatically with each visit).
+// Admin: everything. Office: plans routes, manages shops/vehicles, sees all records; cannot manage logins or delete.
+// Driver: sees shops, his own route, visits and position; adds visits; proposes new shops (pending approval);
+// may only update a shop's balance / last visit, and set its location once if it has none.
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null; }
@@ -12,7 +13,9 @@ service cloud.firestore {
         request.auth.token.email in ['amahad.yusuf@gmail.com']          // keep in sync with ADMIN_EMAILS in app/config.js
         || (hasProfile() && profile().role == 'admin'));
     }
+    function isStaff() { return isAdmin() || (signedIn() && hasProfile() && profile().role == 'office'); }
     function myDriver() { return hasProfile() ? profile().driverId : ''; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
@@ -20,19 +23,23 @@ service cloud.firestore {
     }
     match /shops/{id} {
       allow read: if signedIn();
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin()
-        || (signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'lastVisit']));
+      allow create: if isStaff()
+        || (signedIn() && request.resource.data.status == 'pending' && request.resource.data.addedBy == myDriver());
+      allow update: if isStaff()
+        || (signedIn() && changed().hasOnly(['balance', 'lastVisit']))
+        || (signedIn() && changed().hasOnly(['lat', 'lng']) && resource.data.get('lat', null) == null);
+      allow delete: if isAdmin();
     }
     match /drivers/{id}  { allow read: if signedIn(); allow write: if isAdmin(); }
-    match /vehicles/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /vehicles/{id} { allow read: if signedIn(); allow create, update: if isStaff(); allow delete: if isAdmin(); }
     match /routes/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.driverId == myDriver());
-      allow write: if isAdmin();
+      allow read: if isStaff() || (signedIn() && resource.data.driverId == myDriver());
+      allow create, update: if isStaff();
+      allow delete: if isAdmin();
     }
     match /visits/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.driverId == myDriver());
-      allow create: if isAdmin() || (signedIn() && request.resource.data.driverId == myDriver());
+      allow read: if isStaff() || (signedIn() && resource.data.driverId == myDriver());
+      allow create: if isStaff() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
     // phone-number -> login lookup used on the sign-in screen (single lookups only, no listing)
@@ -41,12 +48,13 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
     match /tracks/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.driverId == myDriver());
-      allow create: if isAdmin() || (signedIn() && request.resource.data.driverId == myDriver());
+      allow read: if isStaff() || (signedIn() && resource.data.driverId == myDriver());
+      allow create: if isStaff() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
     match /positions/{driverId} {
-      allow read, write: if isAdmin() || (signedIn() && driverId == myDriver());
+      allow read: if isStaff() || (signedIn() && driverId == myDriver());
+      allow write: if isAdmin() || (signedIn() && driverId == myDriver());
     }
   }
 }

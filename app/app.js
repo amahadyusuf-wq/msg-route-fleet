@@ -16,6 +16,9 @@ const opts = (list, sel, val = x => x.id, lab = x => x.name) => list.map(x => `<
 const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collection: "Payment collection only", order: "New order taken", "no-sale": "Visited, no sale" };
 
+const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
+const active = s => !s.status || s.status === "active";
+const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
 
 /* ---------- LANGUAGE ---------- */
@@ -39,7 +42,7 @@ function showLogin(err) {
   const el = $("#loginErr"); el.hidden = !err; el.textContent = err || "";
 }
 function setUser(p) {
-  user = p.role === "admin" ? { role: "admin", name: p.name || t("Office admin") } : { role: "driver", id: p.driverId, name: p.name || t("Driver") };
+  user = p.role === "driver" ? { role: "driver", id: p.driverId, name: p.name || t("Driver") } : { role: p.role === "office" ? "office" : "admin", name: p.name || t("Office admin") };
   if (p.role === "driver" && !T.chosen()) T.set("so");
   if (S.mode === "demo") try { sessionStorage.setItem("msg-user", JSON.stringify(p)); } catch (e) {}
   start();
@@ -55,7 +58,8 @@ $("#cloudLogin").onsubmit = async e => {
 $("#logout").onclick = async () => { try { sessionStorage.removeItem("msg-user"); } catch (e) {} Track.stop(); await S.signOut(); showLogin(); };
 
 const NAV = {
-  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["settings", "Settings"]],
+  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["staff", "Office team"], ["settings", "Settings"]],
+  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"]],
   driver: [["myroute", "My route"], ["map", "Map"]]
 };
 function start() {
@@ -158,7 +162,7 @@ const offBlock = () => Track.off() ? `<div class="block"><div><b>${t("Location i
 /* ---------- MAP ---------- */
 let layers = null;
 function mapView() {
-  const isAdmin = user.role === "admin";
+  const isAdmin = isStaff();
   $("#main").innerHTML = (isAdmin ? "" : offBlock()) + `
   <div class="mapwrap">
     <div id="map"></div>
@@ -175,19 +179,19 @@ function mapView() {
   layers = L.layerGroup().addTo(map);
   map.on("click", e => { if (addMode && isAdmin) { addMode = false; shopForm({ lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6) }); mapView(); } });
   drawMapLayers();
-  const pts = S.all("shops").map(s => [s.lat, s.lng]).concat(S.all("positions").filter(p => p.lat != null).map(p => [p.lat, p.lng]));
+  const pts = S.all("shops").filter(hasLoc).map(s => [s.lat, s.lng]).concat(S.all("positions").filter(p => p.lat != null).map(p => [p.lat, p.lng]));
   if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
 }
 function drawMapLayers() {
   if (!map || !layers) return;
   layers.clearLayers();
   const mine = user.role === "driver";
-  const shops = mine ? ((S.routeFor(user.id) || {}).shopIds || []).map(id => S.get("shops", id)).filter(Boolean) : S.all("shops");
+  const shops = (mine ? ((S.routeFor(user.id) || {}).shopIds || []).map(id => S.get("shops", id)).concat(S.all("shops").filter(s => s.status === "pending" && s.addedBy === user.id)) : S.all("shops").filter(s => s.status !== "rejected")).filter(s => s && hasLoc(s));
   shops.forEach(s => {
     const st = shopStatus(s), ow = owes(s);
     L.circle([s.lat, s.lng], { radius: C.VISIT_RADIUS_M, color: "#e31e24", weight: 1, opacity: .3, fillOpacity: .05 }).addTo(layers);
-    L.circleMarker([s.lat, s.lng], { radius: 9, weight: ow ? 3 : 1.5, color: ow ? "#b3261e" : "#fff", fillColor: { done: "#1d7a4f", planned: "#d99a00", none: "#8a99a8" }[st], fillOpacity: 1 })
-      .bindPopup(`<b>${esc(s.name)}</b><br>${esc([s.owner, s.phone].filter(Boolean).join(" · "))}<br>${esc(s.zone)}<br>${t("Balance owed")}: ${esc(balText(s))}`).addTo(layers);
+    L.circleMarker([s.lat, s.lng], { radius: 9, weight: ow ? 3 : 1.5, color: ow ? "#b3261e" : "#fff", fillColor: s.status === "pending" ? "#fff" : { done: "#1d7a4f", planned: "#d99a00", none: "#8a99a8" }[st], fillOpacity: 1, dashArray: s.status === "pending" ? "3 3" : null })
+      .bindPopup(`<b>${esc(s.name)}</b><br>${esc([s.owner, s.phone].filter(Boolean).join(" · "))}<br>${s.status === "pending" ? t("Waiting approval") : esc(s.zone)}<br>${t("Balance owed")}: ${esc(balText(s))}`).addTo(layers);
   });
   const today = S.today(), byDriver = {};
   S.all("tracks").filter(p => p.date === today && (!mine || p.driverId === user.id)).forEach(p => (byDriver[p.driverId] = byDriver[p.driverId] || []).push(p));
@@ -218,6 +222,7 @@ function todayView() {
   $("#main").innerHTML = `
   <div class="page">
     <h1>${t("Today")}, ${new Date().toLocaleDateString(T.lang === "so" ? "so-SO" : undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
+    ${S.all("shops").some(s => s.status === "pending") ? `<p class="note"><a href="#shops">${t("{n} new shops added by drivers are waiting for approval.", { n: S.all("shops").filter(s => s.status === "pending").length })}</a></p>` : ""}
     ${S.isSample() ? `<p class="note">${t("Showing sample data. Replace it in Settings when you're ready to load MSG's real shops.")}</p>` : ""}
     <div class="kpis">
       <div class="kpi"><small>${t("Shop visits")}</small><b>${done}<span>/${planned}</span></b><div class="bar"><i style="width:${planned ? Math.round(done / planned * 100) : 0}%"></i></div></div>
@@ -245,17 +250,22 @@ function todayView() {
 /* ---------- SHOPS ---------- */
 let shopQ = "", shopZ = "";
 function shopsView() {
-  const list = S.all("shops").filter(s => (!shopZ || s.zone === shopZ) && (!shopQ || ((s.name || "") + (s.owner || "") + (s.phone || "")).toLowerCase().includes(shopQ.toLowerCase())));
+  const pending = S.all("shops").filter(s => s.status === "pending");
+  const list = S.all("shops").filter(active).filter(s => (!shopZ || s.zone === shopZ) && (!shopQ || ((s.name || "") + (s.owner || "") + (s.phone || "")).toLowerCase().includes(shopQ.toLowerCase())));
   $("#main").innerHTML = `
   <div class="page">
-    <div class="head"><h1>${t("Shops")} <span class="count">${S.all("shops").length}</span></h1>
+    ${pending.length ? `<div class="card pend"><b>${t("New shops to approve")} <span class="count warn">${pending.length}</span></b>
+      <p class="muted small">${t("Added by drivers at the shop. Check the details, choose the zone and approve.")}</p>
+      ${pending.map(s => `<div class="prow"><div><b>${esc(s.name)}</b><small>${esc([s.owner, s.phone].filter(Boolean).join(" · "))} · ${t("added by {d}", { d: esc((S.get("drivers", s.addedBy) || {}).name || "?") })}${hasLoc(s) ? "" : " · " + t("no location")}</small></div>
+        <div class="btns"><button class="btn primary sm" data-act="approve" data-id="${esc(s.id)}">${t("Approve")}</button><button class="btn ghost sm" data-act="reject" data-id="${esc(s.id)}">${t("Reject")}</button></div></div>`).join("")}</div>` : ""}
+    <div class="head"><h1>${t("Shops")} <span class="count">${S.all("shops").filter(active).length}</span></h1>
       <div class="actions"><button class="btn" data-act="pickmap">${t("Add on map")}</button><button class="btn primary" data-act="addshop">${t("+ Add shop")}</button></div></div>
     <div class="filters"><input id="shopQ" placeholder="${t("Search name, owner or phone")}" value="${esc(shopQ)}">
       <select id="shopZ"><option value="">${t("All zones")}</option>${C.ZONES.map(z => `<option ${z === shopZ ? "selected" : ""}>${esc(z)}</option>`).join("")}</select></div>
     <table class="tbl stack"><thead><tr><th>${t("Shop")}</th><th>${t("Owner")}</th><th>${t("Phone")}</th><th>${t("Zone")}</th><th class="num">${t("Balance owed")}</th><th>${t("Last visit")}</th><th></th></tr></thead><tbody>
     ${list.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.owner)}</td><td>${esc(s.phone)}</td><td>${esc(s.zone)}</td>
       <td class="num ${owes(s) ? "owe" : ""}">${esc(money(bal(s).USD, "USD"))}${bal(s).SLSH ? "<br>" + esc(money(bal(s).SLSH, "SLSH")) : ""}</td>
-      <td>${esc(s.lastVisit || "—")}</td><td class="row-act"><button class="btn ghost sm" data-act="editshop" data-id="${esc(s.id)}">${t("Edit")}</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted">${t("No shops match.")}</td></tr>`}
+      <td>${esc(s.lastVisit || "—")}${hasLoc(s) ? "" : `<br><small class="offtag">${t("no location")}</small>`}</td><td class="row-act"><button class="btn ghost sm" data-act="editshop" data-id="${esc(s.id)}">${t("Edit")}</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted">${t("No shops match.")}</td></tr>`}
     </tbody></table>
   </div>`;
   $("#shopQ").oninput = e => { shopQ = e.target.value; const p = e.target.selectionStart; shopsView(); const i = $("#shopQ"); i.focus(); i.setSelectionRange(p, p); };
@@ -268,17 +278,18 @@ function shopForm(s = {}) {
     <label>${t("Shop name")}<input name="name" required value="${esc(s.name)}"></label>
     <div class="row"><label>${t("Owner")}<input name="owner" value="${esc(s.owner)}"></label><label>${t("Phone")}<input name="phone" inputmode="tel" value="${esc(s.phone)}"></label></div>
     <label>${t("Route zone")}<select name="zone">${C.ZONES.map(z => `<option ${z === s.zone ? "selected" : ""}>${esc(z)}</option>`).join("")}</select></label>
-    <div class="row"><label>${t("Latitude")}<input name="lat" type="number" step="any" required value="${esc(s.lat)}"></label><label>${t("Longitude")}<input name="lng" type="number" step="any" required value="${esc(s.lng)}"></label></div>
-    <p class="muted small">${t("Tip: use \"Add on map\" to place the pin by clicking, or stand at the shop and press \"Use my location\".")}</p>
+    <div class="row"><label>${t("Latitude")}<input name="lat" type="number" step="any" value="${esc(s.lat)}"></label><label>${t("Longitude")}<input name="lng" type="number" step="any" value="${esc(s.lng)}"></label></div>
+    <p class="muted small">${t("Tip: use \"Add on map\" to place the pin by clicking, or stand at the shop and press \"Use my location\".")} ${t("If left empty, the driver's first visit sets the location.")}</p>
     <button type="button" class="btn ghost sm" data-act="here">${t("Use my location")}</button>
     <div class="row"><label>${t("Opening balance USD")}<input name="bUSD" type="number" step="any" value="${esc(bal(s).USD ?? 0)}"></label><label>${t("Opening balance SLSH")}<input name="bSLSH" type="number" step="any" value="${esc(bal(s).SLSH ?? 0)}"></label></div>
     <label>${t("Notes")}<input name="notes" value="${esc(s.notes)}"></label>
-    <div class="btns">${!isNew ? `<button type="button" class="btn danger" data-act="delshop" data-id="${esc(s.id)}">${t("Delete")}</button>` : ""}<span></span>
-      <button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div>
+    <div class="btns">${!isNew && isAdminRole() ? `<button type="button" class="btn danger" data-act="delshop" data-id="${esc(s.id)}">${t("Delete")}</button>` : ""}<span></span>
+      <button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${s.status === "pending" ? t("Approve") : t("Save")}</button></div>
   </form>`);
   $("#f").onsubmit = e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    S.upsert("shops", { id: s.id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), zone: f.zone, lat: +f.lat, lng: +f.lng, notes: f.notes, balance: { USD: +f.bUSD || 0, SLSH: +f.bSLSH || 0 }, lastVisit: s.lastVisit });
+    const num = v => v === "" || v == null ? null : +v;
+    S.upsert("shops", { id: s.id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), zone: f.zone, lat: num(f.lat), lng: num(f.lng), notes: f.notes, balance: { USD: +f.bUSD || 0, SLSH: +f.bSLSH || 0 }, lastVisit: s.lastVisit, status: "active", addedBy: s.addedBy || null });
     closeModal(); toast(t("Shop saved")); VIEWS[view]();
   };
 }
@@ -294,7 +305,7 @@ function routesView() {
       const r = S.routeFor(d.id, date) || { shopIds: [], vehicleId: d.vehicleId }, ids = r.shopIds || [];
       return `<div class="card"><div class="card-h"><b>${esc(d.name)}</b>
         <select data-veh="${esc(d.id)}"><option value="">${t("No vehicle")}</option>${opts(S.all("vehicles"), r.vehicleId, x => x.id, x => x.plate + " · " + (x.type || ""))}</select></div>
-        ${C.ZONES.map(z => { const zs = S.all("shops").filter(s => s.zone === z); if (!zs.length) return "";
+        ${C.ZONES.map(z => { const zs = S.all("shops").filter(active).filter(s => s.zone === z); if (!zs.length) return "";
           return `<details ${zs.some(s => ids.includes(s.id)) ? "open" : ""}><summary>${esc(z)} <small>${zs.filter(s => ids.includes(s.id)).length}/${zs.length}</small>
             <button class="btn ghost sm" data-act="zoneall" data-d="${esc(d.id)}" data-z="${esc(z)}">${t("All")}</button></summary>
             ${zs.map(s => `<label class="chk"><input type="checkbox" data-d="${esc(d.id)}" data-s="${esc(s.id)}" ${ids.includes(s.id) ? "checked" : ""}>${esc(s.name)}</label>`).join("")}</details>`;
@@ -318,11 +329,11 @@ function saveRoute(driverId, fn) {
 function teamView() {
   $("#main").innerHTML = `
   <div class="page">
-    <div class="head"><h1>${t("Drivers")}</h1><button class="btn primary" data-act="adddrv">${t("+ Add driver")}</button></div>
+    <div class="head"><h1>${t("Drivers")}</h1>${isAdminRole() ? `<button class="btn primary" data-act="adddrv">${t("+ Add driver")}</button>` : ""}</div>
     <table class="tbl stack"><thead><tr><th>${t("Name")}</th><th>${t("Phone")}</th><th>${t("Usual vehicle")}</th><th>${t("App login")}</th><th>${t("Status")}</th><th></th></tr></thead><tbody>
     ${S.all("drivers").map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.phone)}</td><td>${esc((S.get("vehicles", d.vehicleId) || {}).plate || "—")}</td>
       <td>${d.login ? "✓ " + esc(d.login) : "—"}</td><td>${d.active === false ? t("Inactive") : t("Active")}</td>
-      <td class="row-act"><button class="btn ghost sm" data-act="editdrv" data-id="${esc(d.id)}">${t("Edit")}</button></td></tr>`).join("")}</tbody></table>
+      <td class="row-act">${isAdminRole() ? `<button class="btn ghost sm" data-act="editdrv" data-id="${esc(d.id)}">${t("Edit")}</button>` : ""}</td></tr>`).join("")}</tbody></table>
     <div class="head"><h1>${t("Vehicles")}</h1><button class="btn primary" data-act="addveh">${t("+ Add vehicle")}</button></div>
     <table class="tbl stack"><thead><tr><th>${t("Plate")}</th><th>${t("Type")}</th><th>${t("GPS tracker ID")}</th><th></th></tr></thead><tbody>
     ${S.all("vehicles").map(v => `<tr><td><b>${esc(v.plate)}</b></td><td>${esc(v.type)}</td><td>${esc(v.trackerId || t("Not fitted"))}</td>
@@ -361,10 +372,41 @@ function vehicleForm(v = {}) {
     <label>${t("Plate number")}<input name="plate" required value="${esc(v.plate)}"></label>
     <label>${t("Type / model")}<input name="type" value="${esc(v.type)}"></label>
     <label>${t("GPS tracker ID (IMEI)")}<input name="trackerId" value="${esc(v.trackerId)}"></label>
-    <div class="btns">${v.id ? `<button type="button" class="btn danger" data-act="delveh" data-id="${esc(v.id)}">${t("Delete")}</button>` : ""}<span></span>
+    <div class="btns">${v.id && isAdminRole() ? `<button type="button" class="btn danger" data-act="delveh" data-id="${esc(v.id)}">${t("Delete")}</button>` : ""}<span></span>
     <button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
     S.upsert("vehicles", { id: v.id, plate: f.plate.trim(), type: f.type.trim(), trackerId: f.trackerId.trim() }); closeModal(); toast(t("Vehicle saved")); VIEWS[view](); };
+}
+
+/* ---------- OFFICE TEAM (admin only) ---------- */
+function staffView() {
+  const cloud = S.mode === "cloud", staff = S.all("users").filter(u => u.role !== "driver");
+  $("#main").innerHTML = `
+  <div class="page narrow">
+    <div class="head"><h1>${t("Office team")}</h1>${cloud ? `<button class="btn primary" data-act="addstaff">${t("+ Add person")}</button>` : ""}</div>
+    <p class="muted">${t("Admin: full control, including drivers' logins and deleting. Office: plans routes, manages shops and follows the dashboard, but cannot manage logins or delete.")}</p>
+    ${!cloud ? `<p class="note">${t("Available in cloud mode.")}</p>` : `
+    <table class="tbl stack"><thead><tr><th>${t("Name")}</th><th>${t("Email")}</th><th>${t("Role")}</th><th></th></tr></thead><tbody>
+    <tr><td><b>${esc((C.ADMIN_EMAILS || [])[0] || "")}</b></td><td>${esc((C.ADMIN_EMAILS || [])[0] || "")}</td><td>${t("Admin")} (${t("owner")})</td><td></td></tr>
+    ${staff.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${u.role === "admin" ? t("Admin") : t("Office")}</td>
+      <td class="row-act"><button class="btn ghost sm" data-act="staffrole" data-id="${esc(u.id)}" data-role="${u.role === "admin" ? "office" : "admin"}">${u.role === "admin" ? t("Make Office") : t("Make Admin")}</button>
+      <button class="btn ghost sm danger" data-act="staffremove" data-id="${esc(u.id)}">${t("Remove")}</button></td></tr>`).join("")}
+    </tbody></table>`}
+  </div>`;
+}
+function staffForm() {
+  modal(`<h2>${t("Add office person")}</h2><form id="f" class="form">
+    <label>${t("Full name")}<input name="name" required></label>
+    <label>${t("Email")}<input name="email" type="email" required autocomplete="off"></label>
+    <label>${t("Password (min 8)")}<input name="pw" minlength="8" required autocomplete="new-password"></label>
+    <label>${t("Role")}<select name="role"><option value="office">${t("Office")}</option><option value="admin">${t("Admin")}</option></select></label>
+    <p class="muted small">${t("Give the person the email and password. They sign in at the same address.")}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  $("#f").onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const btn = e.target.querySelector(".btn.primary"); btn.disabled = true;
+    try { await S.createStaffLogin(f.email.trim(), f.pw, f.name.trim(), f.role); closeModal(); toast(t("Person added")); VIEWS[view](); }
+    catch (err) { btn.disabled = false; toast(/email-already/.test(err.code || "") ? t("This email already has an account.") : (err.message || String(err))); }
+  };
 }
 
 /* ---------- VISITS ---------- */
@@ -453,15 +495,46 @@ function myRouteView() {
     ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Driver app (Android)")}</a></p>` : ""}
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div></div>
+    <div class="btns" style="margin:4px 0 12px"><button class="btn" data-act="newshop">${t("+ New shop here")}</button></div>
+    ${(() => { const mineP = S.all("shops").filter(s => s.status === "pending" && s.addedBy === user.id); return mineP.length ? `<h3>${t("New shops you added (waiting approval)")}</h3><ol class="stops">${mineP.map(s => stopItem(s, vs)).join("")}</ol><h3>${t("Today's route")}</h3>` : ""; })()}
     <ol class="stops">${ids.map(id => {
-      const s = S.get("shops", id); if (!s) return "";
-      const done = vs.filter(x => x.shopId === id);
-      return `<li class="${done.length ? "done" : ""}"><div><b>${esc(s.name)}</b><small>${[s.owner, s.phone, t("owes {b}", { b: money(bal(s).USD, "USD") })].filter(Boolean).map(esc).join(" · ")}</small>
-        ${done.map(x => `<small class="ok">✓ ${esc(x.time)} ${esc(t(KIND[x.kind] || x.kind))} ${esc(money(x.sale, x.currency))}, ${t("collected")} ${esc(money(x.collected, x.currency))}</small>`).join("")}</div>
-        <div class="stop-act"><a class="btn ghost sm" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">${t("Directions")}</a>
-        <button class="btn ${done.length ? "" : "primary"} sm" data-act="checkin" data-id="${esc(id)}">${done.length ? t("Add entry") : t("I've arrived")}</button></div></li>`;
+      const s = S.get("shops", id); return s ? stopItem(s, vs) : "";
     }).join("")}</ol>
   </div>`;
+}
+function stopItem(s, vs) {
+  const done = vs.filter(x => x.shopId === s.id);
+  return `<li class="${done.length ? "done" : ""}"><div><b>${esc(s.name)}</b><small>${[s.owner, s.phone, t("owes {b}", { b: money(bal(s).USD, "USD") })].filter(Boolean).map(esc).join(" · ")}</small>
+    ${done.map(x => `<small class="ok">✓ ${esc(x.time)} ${esc(t(KIND[x.kind] || x.kind))} ${esc(money(x.sale, x.currency))}, ${t("collected")} ${esc(money(x.collected, x.currency))}</small>`).join("")}</div>
+    <div class="stop-act">${hasLoc(s) ? `<a class="btn ghost sm" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">${t("Directions")}</a>` : ""}
+    <button class="btn ${done.length ? "" : "primary"} sm" data-act="checkin" data-id="${esc(s.id)}">${done.length ? t("Add entry") : t("I've arrived")}</button></div></li>`;
+}
+async function newShopForm() {
+  if (Track.off()) return VIEWS[view]();
+  modal(`<p>${t("Getting your location…")}</p>`);
+  const p = await getPos();
+  modal(`<h2>${t("New shop here")}</h2>
+    <p class="${p ? "okbox" : "warnbox"}">${p ? t("Your current location will be saved as the shop's location (±{n} m).", { n: Math.round(p.acc || 0) }) : t("Location unavailable. The office will set the location.")}</p>
+    <form id="f" class="form">
+      <label>${t("Shop name")}<input name="name" required></label>
+      <div class="row"><label>${t("Owner")}<input name="owner"></label><label>${t("Phone")}<input name="phone" inputmode="tel"></label></div>
+      <label>${t("Notes")}<input name="notes" placeholder="${t("e.g. near the mosque, blue door")}"></label>
+      <p class="muted small">${t("The office will check and approve the shop. You can record a visit there straight away.")}</p>
+      <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div>
+    </form>`);
+  $("#f").onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    await S.upsert("shops", { name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), notes: f.notes.trim(), zone: "", lat: p ? +p.lat.toFixed(6) : null, lng: p ? +p.lng.toFixed(6) : null,
+      balance: { USD: 0, SLSH: 0 }, status: "pending", addedBy: user.id, addedAt: Date.now() });
+    closeModal(); toast(t("Shop sent to the office for approval")); VIEWS[view]();
+  };
+}
+function approveForm(s) {
+  modal(`<h2>${t("Approve shop")}: ${esc(s.name)}</h2><form id="f" class="form">
+    <label>${t("Route zone")}<select name="zone">${C.ZONES.map(z => `<option>${esc(z)}</option>`).join("")}</select></label>
+    <p class="muted small">${esc([s.owner, s.phone, s.notes].filter(Boolean).join(" · "))}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="editshop" data-id="${esc(s.id)}">${t("Edit details")}</button><button class="btn primary">${t("Approve")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); S.upsert("shops", { id: s.id, zone: new FormData(e.target).get("zone"), status: "active" }); closeModal(); toast(t("Shop approved")); VIEWS[view](); };
 }
 function getPos() {
   return new Promise(res => {
@@ -474,11 +547,13 @@ async function checkIn(shopId) {
   const s = S.get("shops", shopId);
   modal(`<p>${t("Getting your location…")}</p>`);
   const p = await getPos();
-  const dist = p ? distM(p.lat, p.lng, s.lat, s.lng) : null;
+  const setsLoc = !hasLoc(s) && !!p;
+  if (setsLoc) S.upsert("shops", { id: s.id, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) });
+  const dist = p && !setsLoc ? distM(p.lat, p.lng, s.lat, s.lng) : setsLoc ? 0 : null;
   const far = dist == null || dist > C.VISIT_RADIUS_M;
   if (p) S.setPosition({ driverId: user.id, lat: p.lat, lng: p.lng, acc: Math.round(p.acc || 0), at: Date.now(), source: NATIVE ? "app" : "phone" });
   modal(`<h2>${esc(s.name)}</h2>
-    <p class="${far ? "warnbox" : "okbox"}">${dist == null ? t("Location unavailable. Turn on location and allow it, or explain below.") : far ? t("You are {d} m from this shop (limit {l} m). The entry will be flagged for the office.", { d: dist, l: C.VISIT_RADIUS_M }) : t("At the shop ✓ ({d} m)", { d: dist })}</p>
+    <p class="${far ? "warnbox" : "okbox"}">${setsLoc ? t("This shop had no location yet. Your current location is now saved as the shop's location ✓") : dist == null ? t("Location unavailable. Turn on location and allow it, or explain below.") : far ? t("You are {d} m from this shop (limit {l} m). The entry will be flagged for the office.", { d: dist, l: C.VISIT_RADIUS_M }) : t("At the shop ✓ ({d} m)", { d: dist })}</p>
     <form id="f" class="form">
       <label>${t("Type")}<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
       <div class="row"><label>${t("Value of goods")}<input name="sale" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
@@ -498,7 +573,7 @@ async function checkIn(shopId) {
 }
 
 /* ---------- ACTIONS ---------- */
-const VIEWS = { map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, myroute: myRouteView };
+const VIEWS = { staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, myroute: myRouteView };
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
@@ -519,7 +594,7 @@ document.addEventListener("click", async e => {
     case "addveh": vehicleForm(); break;
     case "editveh": vehicleForm(S.get("vehicles", id)); break;
     case "delveh": closeModal(); confirmBox(t("Delete this vehicle?"), () => S.remove("vehicles", id)); break;
-    case "zoneall": { const ids = S.all("shops").filter(s => s.zone === b.dataset.z).map(s => s.id); saveRoute(b.dataset.d, r => { const all = ids.every(x => r.shopIds.includes(x)); r.shopIds = all ? r.shopIds.filter(x => !ids.includes(x)) : [...new Set([...r.shopIds, ...ids])]; }); break; }
+    case "zoneall": { const ids = S.all("shops").filter(active).filter(s => s.zone === b.dataset.z).map(s => s.id); saveRoute(b.dataset.d, r => { const all = ids.every(x => r.shopIds.includes(x)); r.shopIds = all ? r.shopIds.filter(x => !ids.includes(x)) : [...new Set([...r.shopIds, ...ids])]; }); break; }
     case "copyroutes": { const prev = new Date(date); prev.setDate(prev.getDate() - 1); const pd = prev.toISOString().slice(0, 10);
       const rs = S.all("routes").filter(r => r.date === pd); if (!rs.length) return toast(t("No routes on {d}", { d: pd }));
       rs.forEach(r => { if (!S.routeFor(r.driverId, date)) S.upsert("routes", { date, driverId: r.driverId, vehicleId: r.vehicleId, shopIds: [...(r.shopIds || [])] }); }); toast(t("Routes copied from {d}", { d: pd })); break; }
@@ -528,6 +603,12 @@ document.addEventListener("click", async e => {
     case "clear": confirmBox(t("Remove all sample shops, drivers, vehicles and visits?"), () => { S.clearSample(); toast(t("Data cleared")); }); break;
     case "reset": confirmBox(t("Replace all current data with the sample data?"), () => { S.resetDemo(); toast(t("Sample data loaded")); }); break;
     case "checkin": checkIn(id); break;
+    case "newshop": newShopForm(); break;
+    case "approve": approveForm(S.get("shops", id)); break;
+    case "reject": confirmBox(t("Reject this shop? It will be removed from the list."), () => { S.upsert("shops", { id, status: "rejected" }); toast(t("Shop rejected")); }); break;
+    case "addstaff": staffForm(); break;
+    case "staffrole": S.setUserRole(id, b.dataset.role).then(() => toast(t("Role updated"))); break;
+    case "staffremove": confirmBox(t("Remove this person's access to the system?"), () => S.removeUserAccess(id).then(() => toast(t("Access removed")))); break;
     case "fixloc": await Track.fix(); break;
     case "share": Track.on() ? Track.stop() : await Track.start(); VIEWS[view](); break;
   }

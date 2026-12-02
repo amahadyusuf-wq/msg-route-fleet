@@ -82,7 +82,9 @@
       signIn: who => Promise.resolve(who === "admin" ? { role: "admin", name: "Office admin" } : { role: "driver", driverId: who, name: (db.drivers.find(d => d.id === who) || {}).name }),
       signOut: () => Promise.resolve(),
       onAuth: f => { let u = null; try { u = JSON.parse(sessionStorage.getItem("msg-user")); } catch (e) {} f(u); },
-      createDriverLogin: () => Promise.reject(new Error("Driver logins are available once Firebase is connected."))
+      createDriverLogin: () => Promise.reject(new Error("Driver logins are available once Firebase is connected.")),
+      createStaffLogin: () => Promise.reject(new Error("Available in cloud mode.")),
+      setUserRole: () => Promise.resolve(), removeUserAccess: () => Promise.resolve()
     });
   }
 
@@ -104,7 +106,8 @@
       unsubs.forEach(u => u()); unsubs = [];
       const c = n => fs.collection(n);
       ["shops", "drivers", "vehicles"].forEach(n => listen(n, c(n)));
-      if (profile.role === "admin") {
+      if (profile.role !== "driver") {
+        if (profile.role === "admin") listen("users", c("users"));
         const from = new Date(Date.now() - (C.HISTORY_DAYS || 120) * 864e5).toISOString().slice(0, 10);
         listen("routes", c("routes").where("date", ">=", from));
         listen("visits", c("visits").where("date", ">=", from));
@@ -163,6 +166,15 @@
         for (let i = 0; i < ops.length; i += 400) { const b = fs.batch(); ops.slice(i, i + 400).forEach(([col, o]) => b.set(fs.collection(col).doc(o.id || fs.collection(col).doc().id), clean(o))); await b.commit(); }
       },
       clearSample() {}, resetDemo() {}, isSample: () => false,
+      // Office team: create a staff login (Admin or Office) without signing the admin out
+      async createStaffLogin(email, pw, name, role) {
+        const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
+        const cred = await sec.auth().createUserWithEmailAndPassword(email.toLowerCase(), pw);
+        await fs.collection("users").doc(cred.user.uid).set({ role: role === "admin" ? "admin" : "office", name, email: email.toLowerCase() });
+        await sec.auth().signOut();
+      },
+      setUserRole: (uid, role) => fs.collection("users").doc(uid).set({ role }, { merge: true }),
+      removeUserAccess: uid => fs.collection("users").doc(uid).delete(),
       // Create (or reset) a driver's phone + PIN login without signing the admin out.
       // A reset makes a fresh login and retires the old one, so no server is needed.
       async createDriverLogin(phone, pin, driverId, name, oldUid) {
