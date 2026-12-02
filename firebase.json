@@ -31,6 +31,17 @@
         "destination": "/driver-app",
         "type": 302
       }
+    ],
+    "trailingSlash": false,
+    "rewrites": [
+      {
+        "source": "/driver",
+        "destination": "/index.html"
+      },
+      {
+        "source": "/office",
+        "destination": "/index.html"
+      }
     ]
   },
   "firestore": {

@@ -6,7 +6,10 @@
 <title>MSG Route & Fleet</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="styles.css">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" id="mf" href="manifest.json">
+<script>/* separate web links: /driver and /office (same system, own sign-in screen and home-screen icon) */
+window.PORTAL = (location.pathname.match(/\/(driver|office)\/?$/) || [])[1] || "";
+if (PORTAL) { document.getElementById("mf").href = "manifest-" + PORTAL + ".json"; document.title = PORTAL === "driver" ? "MSG Driver" : "MSG Office"; }</script>
 <link rel="icon" href="img/icon-192.png">
 <meta name="theme-color" content="#23262b">
 </head>
@@ -14,20 +17,21 @@
 <!-- LOGIN -->
 <section id="login" class="login">
   <div class="login-card">
-    <div class="login-top"><div class="brand"><span class="logo">MSG</span><div><b>MSG Route &amp; Fleet</b><small data-t="Office · Shops · Drivers · Vehicles"></small></div></div><span id="langLogin"></span></div>
+    <div class="login-top"><div class="brand"><span class="logo">MSG</span><div><b id="loginTitle">MSG Route &amp; Fleet</b><small data-t="Office · Shops · Drivers · Vehicles"></small></div></div><span id="langLogin"></span></div>
     <div id="demoLogin" hidden>
       <p class="muted" data-t="Demo mode: data is saved in this browser only."></p>
       <label><span data-t="Sign in as"></span> <select id="loginAs"></select></label>
       <button id="loginBtn" class="btn primary wide" data-t="Enter"></button>
     </div>
     <form id="cloudLogin" hidden>
-      <label><span data-t="Phone number or email"></span><input id="loginId" autocomplete="username" required></label>
-      <label><span data-t="PIN or password"></span><input id="loginPw" type="password" autocomplete="current-password" required></label>
+      <label><span id="lblId" data-t="Phone number or email"></span><input id="loginId" autocomplete="username" required></label>
+      <label><span id="lblPw" data-t="PIN or password"></span><input id="loginPw" type="password" autocomplete="current-password" required></label>
       <button type="submit" class="btn primary wide" data-t="Sign in"></button>
-      <p class="muted small" data-t="Drivers: use your phone number and the 6-digit PIN given by the office."></p>
+      <p id="loginHint" class="muted small" data-t="Drivers: use your phone number and the 6-digit PIN given by the office."></p>
     </form>
     <p id="loginErr" class="err" hidden></p>
-    <a id="dlApp" class="small dl" href="https://msg-route-fleet.web.app/driver-app" data-t="Download the MSG Driver app (Android)"></a>
+    <div class="dls"><a id="dlApp" class="small dl" href="https://msg-route-fleet.web.app/driver-app" data-t="Download the MSG Driver app (Android)"></a>
+    <a id="dlOffice" class="small dl" href="https://msg-route-fleet.web.app/office-app" data-t="Download the MSG Office app (Android)"></a></div>
   </div>
 </section>
 

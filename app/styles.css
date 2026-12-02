@@ -117,3 +117,4 @@ input.wide{width:100%;box-sizing:border-box}
 #rptBox{background:#eceef1;border-radius:10px;padding:10px;margin-bottom:14px;overflow-x:auto}
 #printArea{display:none}
 @media print{body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea .rpt .pg{box-shadow:none}}
+.dls{display:flex;flex-direction:column;gap:6px;margin-top:10px}

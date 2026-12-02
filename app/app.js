@@ -24,13 +24,24 @@ const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
 
+if (window.PORTAL === "driver" && !T.chosen()) T.set("so");
 /* ---------- LANGUAGE ---------- */
 function langButton() { return `<button class="btn ghost sm lang" data-act="lang">${T.lang === "so" ? "English" : "Soomaali"}</button>`; }
 function applyStatic() {
   document.documentElement.lang = T.lang;
   document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
   $("#langLogin").innerHTML = langButton();
-  const dl = $("#dlApp"); if (dl) { dl.hidden = NATIVE; dl.href = C.APK_URL; }
+  const P = window.PORTAL || "", dl = $("#dlApp"), dlo = $("#dlOffice");
+  if (dl) { dl.hidden = NATIVE || P === "office"; dl.href = C.APK_URL; }
+  if (dlo) { dlo.hidden = NATIVE || P === "driver"; dlo.href = C.OFFICE_APK_URL || "/office-app"; }
+  if (P) {   // own sign-in screen for /driver and /office
+    $("#loginTitle").textContent = P === "driver" ? "MSG Driver" : "MSG Office";
+    $("#lblId").textContent = t(P === "driver" ? "Phone number" : "Email");
+    $("#lblPw").textContent = t(P === "driver" ? "6-digit PIN" : "Password");
+    const id = $("#loginId"), pw = $("#loginPw");
+    id.type = P === "driver" ? "tel" : "email"; id.inputMode = P === "driver" ? "tel" : "email"; pw.inputMode = P === "driver" ? "numeric" : "text";
+    $("#loginHint").textContent = P === "driver" ? t("Use your phone number and the 6-digit PIN given by the office.") : t("For office staff and management. Drivers sign in at the driver link.");
+  }
 }
 
 /* ---------- LOGIN ---------- */
@@ -525,6 +536,7 @@ function settingsView() {
     <div class="card"><b>${t("MSG Driver app (Android)")}</b><p class="muted">${t("Drivers install this app once. It tracks their location in the background during work, even when the screen is off.")}</p>
       <a class="btn primary" href="${esc(apk)}">${t("Download the Android app")}</a>
       <p class="muted small">${t("Send this link to drivers by WhatsApp:")}<br><code>${esc(apk)}</code></p></div>
+    <div class="card"><b>${t("Web links")}</b><p class="muted">${t("Office staff and management: {o} · Drivers: {d}", { o: esc(location.origin + "/office"), d: esc(location.origin + "/driver") })}</p></div>
     <div class="card"><b>${t("MSG Office app (Android)")}</b><p class="muted">${t("For admins, office staff and management: the same screens as this website, as an app. Sign in with email and password. It never tracks location.")}</p>
       <a class="btn" href="${esc(new URL(C.OFFICE_APK_URL || "/office-app", location.href).href)}">${t("Download the office app")}</a></div>
     <div class="card"><b>${t("Route zones (Hargeisa)")}</b><ul class="list">${C.ZONES.map(z => `<li><b>${esc(z)}</b><small>${esc((C.ZONE_AREAS || {})[z] || "")}</small></li>`).join("")}</ul></div>
