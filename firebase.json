@@ -30,9 +30,18 @@
         "source": "/app",
         "destination": "/driver-app",
         "type": 302
+      },
+      {
+        "source": "/driver/",
+        "destination": "/driver",
+        "type": 301
+      },
+      {
+        "source": "/office/",
+        "destination": "/office",
+        "type": 301
       }
     ],
-    "trailingSlash": false,
     "rewrites": [
       {
         "source": "/driver",
