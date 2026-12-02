@@ -400,9 +400,10 @@ function staffView() {
     <div class="head"><h1>${t("Office team")}</h1>${cloud ? `<button class="btn primary" data-act="addstaff">${t("+ Add person")}</button>` : ""}</div>
     <p class="muted">${t("Admin: full control, including drivers' logins and deleting. Office: plans routes, manages shops and follows the dashboard, but cannot manage logins or delete.")} ${t("Viewer (management): sees the map, dashboard, visits and reports, but cannot change anything.")}</p>
     ${!cloud ? `<p class="note">${t("Available in cloud mode.")}</p>` : `
-    <table class="tbl stack"><thead><tr><th>${t("Name")}</th><th>${t("Email")}</th><th>${t("Role")}</th><th></th></tr></thead><tbody>
-    <tr><td><b>${esc((C.ADMIN_EMAILS || [])[0] || "")}</b></td><td>${esc((C.ADMIN_EMAILS || [])[0] || "")}</td><td>${t("Admin")} (${t("owner")})</td><td></td></tr>
+    <table class="tbl stack"><thead><tr><th>${t("Name")}</th><th>${t("Email")}</th><th>${t("Role")}</th><th>${t("Daily report email")}</th><th></th></tr></thead><tbody>
+    <tr><td><b>${esc((C.ADMIN_EMAILS || [])[0] || "")}</b></td><td>${esc((C.ADMIN_EMAILS || [])[0] || "")}</td><td>${t("Admin")} (${t("owner")})</td><td>✓</td><td></td></tr>
     ${staff.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td><select class="rolesel" data-id="${esc(u.id)}">${Object.keys(ROLE).map(r => `<option value="${r}" ${r === u.role ? "selected" : ""}>${t(ROLE[r])}</option>`).join("")}</select></td>
+      <td><input type="checkbox" class="repchk" data-id="${esc(u.id)}" ${u.dailyReport ? "checked" : ""}></td>
       <td class="row-act">
       <button class="btn ghost sm danger" data-act="staffremove" data-id="${esc(u.id)}">${t("Remove")}</button></td></tr>`).join("")}
     </tbody></table>`}
@@ -655,7 +656,8 @@ document.addEventListener("click", async e => {
     case "share": Track.on() ? Track.stop() : await Track.start(); VIEWS[view](); break;
   }
 });
-document.addEventListener("change", e => { const r = e.target.closest(".rolesel"); if (r) S.setUserRole(r.dataset.id, r.value).then(() => toast(t("Role updated"))); });
+document.addEventListener("change", e => { const r = e.target.closest(".rolesel"); if (r) S.setUserRole(r.dataset.id, r.value).then(() => toast(t("Role updated")));
+  const c = e.target.closest(".repchk"); if (c) S.setUserReport(c.dataset.id, c.checked).then(() => toast(c.checked ? t("Will receive the daily report") : t("Daily report stopped"))); });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 

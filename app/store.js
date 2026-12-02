@@ -170,10 +170,11 @@
       async createStaffLogin(email, pw, name, role) {
         const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
         const cred = await sec.auth().createUserWithEmailAndPassword(email.toLowerCase(), pw);
-        await fs.collection("users").doc(cred.user.uid).set({ role: ["admin", "viewer"].includes(role) ? role : "office", name, email: email.toLowerCase() });
+        await fs.collection("users").doc(cred.user.uid).set({ role: ["admin", "viewer"].includes(role) ? role : "office", name, email: email.toLowerCase(), dailyReport: role !== "office" });
         await sec.auth().signOut();
       },
       setUserRole: (uid, role) => fs.collection("users").doc(uid).set({ role }, { merge: true }),
+      setUserReport: (uid, on) => fs.collection("users").doc(uid).set({ dailyReport: !!on }, { merge: true }),
       removeUserAccess: uid => fs.collection("users").doc(uid).delete(),
       // Create (or reset) a driver's phone + PIN login without signing the admin out.
       // A reset makes a fresh login and retires the old one, so no server is needed.
