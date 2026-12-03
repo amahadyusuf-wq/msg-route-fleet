@@ -55,7 +55,7 @@ const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "ch
 
 // scheduled runs: the backup run sends only what the first run has not already sent
 const auto = !process.env.REPORT_KIND && !process.env.REPORT_DATE && !DRY;
-const markRef = db.collection("meta").doc("reports");
+const markRef = auto ? db.collection("meta").doc("reports") : null;
 const sentMark = auto ? ((await markRef.get()).data() || {}) : {};
 for (const p of periods) {
   if (auto && sentMark[p.kind] === p.to) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
