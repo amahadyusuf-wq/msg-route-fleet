@@ -1,11 +1,15 @@
 name: Scheduled reports (daily, weekly, monthly)
 on:
   schedule:
-    - cron: "30 17 * * *"   # 20:30 Hargeisa time (UTC+3)
+    - cron: "37 17 * * *"   # 20:37 Hargeisa time (UTC+3), off the busy half-hour
+    - cron: "52 17 * * *"   # 20:52 backup: sends only if the first run has not
   workflow_dispatch:
     inputs:
       date: { description: "Report date YYYY-MM-DD (empty = today)", required: false }
       kind: { description: "daily, weekly or monthly (empty = automatic)", required: false }
+concurrency:
+  group: msg-reports
+  cancel-in-progress: false
 jobs:
   report:
     runs-on: ubuntu-latest

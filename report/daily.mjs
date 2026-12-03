@@ -25,7 +25,9 @@ const ZONES = [...(cfg.match(/ZONES:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/
 const LOGO = here("../app/img/msg-mark.png");
 const RADIUS = +((cfg.match(/VISIT_RADIUS_M:\s*(\d+)/) || [])[1] || 100);
 
-const today = process.env.REPORT_DATE || new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
+// a run that GitHub delays past midnight still reports the previous day
+const nowLocal = new Date(Date.now() + 3 * 3600e3), lateNight = nowLocal.getUTCHours() < 4;
+const today = process.env.REPORT_DATE || new Date(Date.now() + 3 * 3600e3 - (lateNight ? 864e5 : 0)).toISOString().slice(0, 10);
 let kinds = ["daily"];
 const wd = new Date(today + "T12:00:00Z").getUTCDay();          // 4 = Thursday, end of the work week; 5 = Friday, weekend
 if (wd === 4) kinds.push("weekly");
@@ -51,7 +53,12 @@ const to = [...new Set([...OWNERS, ...users.filter(u => u.dailyReport && u.email
 const tx = SMTP_USER && SMTP_PASS ? nodemailer.createTransport({ service: "gmail", auth: { user: SMTP_USER, pass: SMTP_PASS } }) : null;
 const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"].find(c => { try { execFileSync("which", [c], { stdio: "ignore" }); return true; } catch (e) { return false; } });
 
+// scheduled runs: the backup run sends only what the first run has not already sent
+const auto = !process.env.REPORT_KIND && !process.env.REPORT_DATE && !DRY;
+const markRef = db.collection("meta").doc("reports");
+const sentMark = auto ? ((await markRef.get()).data() || {}) : {};
 for (const p of periods) {
+  if (auto && sentMark[p.kind] === p.to) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
   if (p.kind === "daily" && wd === 5 && !process.env.REPORT_KIND && !visits.some(v => v.date === today)) { console.log("Friday with no activity - no daily report"); continue; }
   const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now() };
   const full = R.build({ ...data, logo: "file://" + LOGO });
@@ -71,4 +78,5 @@ for (const p of periods) {
   await tx.sendMail({ from: `"MSG Route & Fleet" <${SMTP_USER}>`, to: to.join(", "), subject: mail.subject, html: mail.html,
     attachments: [{ filename: "msg.png", path: LOGO, cid: "logo" }, ...(pdf ? [{ filename: base + ".pdf", path: pdf }] : [])] });
   console.log("Sent", p.kind, "to", to.length, "recipients");
+  if (auto) await markRef.set({ [p.kind]: p.to }, { merge: true });
 }
