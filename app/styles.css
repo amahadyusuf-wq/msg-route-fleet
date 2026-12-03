@@ -118,4 +118,4 @@ input.wide{width:100%;box-sizing:border-box}
 #printArea{display:none}
 @media print{body>*:not(#printArea){display:none!important}#printArea{display:block!important}#printArea .rpt .pg{box-shadow:none}}
 .dls{display:flex;flex-direction:column;gap:6px;margin-top:10px}
-.top nav{scrollbar-width:none}.top nav::-webkit-scrollbar{display:none}.brand{flex:none;white-space:nowrap}
+.top nav{scrollbar-width:none}.top nav::-webkit-scrollbar{display:none}.top .brand{flex:none;white-space:nowrap}
