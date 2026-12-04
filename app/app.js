@@ -50,7 +50,7 @@ function setUser(p) {
   if (p.role === "driver" && !T.chosen()) T.set("so");
   if (S.mode === "demo") try { sessionStorage.setItem("msg-user", JSON.stringify(p)); } catch (e) {}
   start();
-  if (user.role === "driver" && NATIVE) Track.start();
+  if (user.role === "driver") Track.start();
 }
 $("#loginBtn").onclick = () => { fresh = true; S.signIn($("#loginAs").value).then(setUser); };
 $("#cloudLogin").onsubmit = async e => {
@@ -108,68 +108,122 @@ const balText = s => money(bal(s).USD, "USD") + (bal(s).SLSH ? " + " + money(bal
 /* ---------- TRACKING ---------- */
 // Native app: background location (keeps running with screen off / during calls). Browser: only while the page is open.
 const Track = (() => {
-  let watchId = null, nativeId = null, lastPos = 0, lastPoint = 0, lastFix = 0, status = "ok", dog = null, latest = null;
+  // status: "idle" (not started) · "starting" (waiting for the first position) · "ok" · "off" (failed; see kind)
+  let watchId = null, nativeId = null, lastPos = 0, lastPoint = 0, lastFix = 0, status = "idle", kind = "", errText = "", dog = null, latest = null, startedAt = 0, busy = false;
   const POS_MS = (C.TRACK_POSITION_SECONDS || 60) * 1000, POINT_MS = (C.TRACK_HISTORY_SECONDS || 300) * 1000;
   const BG = () => window.Capacitor.registerPlugin("BackgroundGeolocation");
-  function setStatus(s) {
-    if (s === status) return;
-    status = s;
-    if (user && user.role === "driver") S.setPositionStatus(user.id, s === "off" ? { status: "off", offSince: Date.now() } : { status: "ok", offSince: null });
-    user && view && VIEWS[view]();
+  const N = () => window.MSGNative || null;
+  const rerender = () => { if (user && view) VIEWS[view](); };
+  function setStatus(s, k, txt) {
+    const changed = s !== status || (k || "") !== kind;
+    status = s; kind = k || ""; errText = txt || "";
+    if (s === "off" && user && user.role === "driver") S.setPositionStatus(user.id, { status: "off", offSince: Date.now() });
+    if (changed) rerender();
   }
   function onLoc(lat, lng, acc) {
     if (!user || user.role !== "driver") return;
     const now = Date.now(); lastFix = now; latest = { lat, lng, acc, at: now };
-    if (status !== "ok") { status = "ok"; lastPos = 0; user && view && VIEWS[view](); }
+    if (status !== "ok") { status = "ok"; kind = ""; errText = ""; lastPos = 0; rerender(); }
     if (now - lastPos >= POS_MS) { lastPos = now; S.setPosition({ driverId: user.id, lat, lng, acc: Math.round(acc || 0), at: now, status: "ok", offSince: null, source: NATIVE ? "app" : "phone" }); }
     if (now - lastPoint >= POINT_MS) { lastPoint = now; S.addTrackPoint({ driverId: user.id, date: S.today(), at: now, lat, lng }); }
   }
-  // Every 30 s: if no location has arrived for 2.5 min, ask the phone directly; if it cannot give one, location is off.
+  // Every 30 s: no position for 2.5 min → find out why (GPS off, permission removed) and show it.
   function watchdog() {
-    if (!on() || Date.now() - lastFix < 150000) return;
-    if (!navigator.geolocation) return setStatus("off");
+    if (!on()) return;
+    const n = N();
+    if (n && n.gpsOn && !n.gpsOn()) return setStatus("off", "gps");
+    if (n && n.permState && n.permState() === "none") return setStatus("off", "perm");
+    if (Date.now() - lastFix < 150000) return;
+    if (status === "starting" && Date.now() - startedAt < 60000) return;
+    if (!navigator.geolocation) return setStatus("off", "other", "no geolocation");
     navigator.geolocation.getCurrentPosition(p => onLoc(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
-      err => setStatus(err.code === 3 ? status : "off"), { enableHighAccuracy: false, timeout: 20000, maximumAge: 60000 });
+      err => { if (err.code !== 3) setStatus("off", err.code === 1 ? "perm" : "gps"); else if (status !== "ok") setStatus("off", "other", t("No GPS signal. Go outside or near a window.")); },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  }
+  function askNativePerms() {
+    return new Promise(res => {
+      const n = N(); if (!n || !n.requestPerms) return res();
+      let done = false; window.__msgPerm = () => { if (!done) { done = true; res(); } };
+      n.requestPerms(); setTimeout(() => window.__msgPerm(), 30000);
+    });
+  }
+  function startWeb() {
+    if (!navigator.geolocation) return setStatus("off", "other", t("This phone's browser cannot share location"));
+    watchId = navigator.geolocation.watchPosition(p => onLoc(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
+      err => { if (err.code === 1) setStatus("off", "perm"); else if (err.code === 2) setStatus("off", "gps"); },
+      { enableHighAccuracy: true, maximumAge: 20000, timeout: 60000 });
   }
   async function start() {
-    if (on()) return;
-    lastPos = 0; lastPoint = 0; lastFix = Date.now();
-    if (NATIVE) {
-      try {
-        nativeId = await BG().addWatcher({ backgroundTitle: "MSG Route & Fleet", backgroundMessage: t("Sharing your location with the office during work."), requestPermissions: true, stale: false, distanceFilter: 25 },
-          (loc, err) => { if (err) { setStatus("off"); return; } onLoc(loc.latitude, loc.longitude, loc.accuracy); });
-      } catch (e) { nativeId = null; setStatus("off"); }
-    } else {
-      if (!navigator.geolocation) return toast(t("This phone's browser cannot share location"));
-      watchId = navigator.geolocation.watchPosition(p => onLoc(p.coords.latitude, p.coords.longitude, p.coords.accuracy),
-        err => { if (err.code === 1) { toast(t("Location permission refused")); setStatus("off"); } }, { enableHighAccuracy: true, maximumAge: 20000 });
-    }
-    clearInterval(dog); dog = setInterval(watchdog, 30000);
-    user && view && VIEWS[view]();
+    if (on() || busy) return;
+    busy = true; lastPos = 0; lastPoint = 0; startedAt = Date.now();
+    setStatus("starting");
+    try {
+      if (NATIVE) {
+        const n = N();
+        if (n && n.permState && n.permState() === "none") await askNativePerms();
+        if (n && n.permState && n.permState() === "none") return setStatus("off", "perm");
+        if (n && n.gpsOn && !n.gpsOn()) return setStatus("off", "gps");
+        startWeb();   // the app's own location first: works at once while the app is open
+        try {
+          nativeId = await Promise.race([
+            BG().addWatcher({ backgroundTitle: "MSG Route & Fleet", backgroundMessage: t("Sharing your location with the office during work."), requestPermissions: true, stale: false, distanceFilter: 25 },
+              (loc, err) => { if (err) { setStatus("off", err.code === "NOT_AUTHORIZED" ? "perm" : "other", err.message); return; } onLoc(loc.latitude, loc.longitude, loc.accuracy); }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error(t("The location service did not start"))), 20000))]);
+        } catch (e) { nativeId = null; errText = (e && e.message) || ""; }
+      } else startWeb();
+      clearInterval(dog); dog = setInterval(watchdog, 30000);
+    } finally { busy = false; rerender(); }
   }
   function stop() {
     clearInterval(dog); dog = null;
     if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
     if (nativeId != null) { try { BG().removeWatcher({ id: nativeId }); } catch (e) {} nativeId = null; }
-    status = "ok";
+    status = "idle"; kind = ""; errText = "";
   }
+  async function restart() { stop(); await start(); }
   async function fix() {
+    const n = N();
+    if (kind === "gps" && n && n.openLocationSettings) return n.openLocationSettings();
+    if (n && n.openAppSettings) return n.openAppSettings();
     if (NATIVE) { try { await BG().openSettings(); } catch (e) {} }
-    if (NATIVE && nativeId == null) { await start(); return; }
-    lastFix = 0; watchdog();
   }
   const on = () => watchId != null || nativeId != null;
-  return { start, stop, on, fix, off: () => on() && status === "off", latest: (ms = 20000) => latest && Date.now() - latest.at < ms ? latest : null };
+  const ok = () => on() && status === "ok" && Date.now() - lastFix < 180000;
+  const bg = () => nativeId != null;
+  return { start, stop, restart, on, ok, bg, fix, state: () => ({ status, kind, errText }), off: () => !ok(),
+    latest: (ms = 20000) => latest && Date.now() - latest.at < ms ? latest : null };
 })();
-// Shown over the driver's screens while location is off: work cannot continue until it is back on.
-const offBlock = () => Track.off() ? `<div class="block"><div><b>${t("Location is off")}</b><p>${t("Turn on location (GPS) to continue working. The office can see that your location is off.")}</p>
-  <button class="btn primary wide" data-act="fixloc">${t("Turn on location")}</button></div></div>` : "";
+// back from the phone's settings: try again straight away
+document.addEventListener("visibilitychange", () => { if (!document.hidden && user && user.role === "driver" && !Track.ok()) Track.restart(); });
+// Covers the driver's screens until location works: no route, visits or new shops without it.
+function offBlock() {
+  if (!user || user.role !== "driver" || Track.ok()) return "";
+  const s = Track.state(), n = window.MSGNative;
+  let title, msg, btns = `<button class="btn primary wide" data-act="locretry">${t("Try again")}</button>`;
+  if (s.status === "idle" || s.status === "starting") {
+    title = t("Getting your location…");
+    msg = t("Location is required to work. Allow location when the phone asks. Outdoors this takes a few seconds.");
+    btns = s.status === "idle" ? `<button class="btn primary wide" data-act="locretry">${t("Start location")}</button>` : `<p class="muted small">${t("Waiting for the phone's GPS…")}</p>`;
+  } else if (s.kind === "perm") {
+    title = t("Location permission needed");
+    msg = NATIVE ? t("Open the app settings, tap Permissions → Location and choose \"Allow all the time\". Then come back to the app.") : t("Allow location for this website in the browser settings, then tap Try again.");
+    if (NATIVE) btns = `<button class="btn primary wide" data-act="locsettings">${t("Open app settings")}</button>` + btns.replace("btn primary wide", "btn wide");
+  } else if (s.kind === "gps") {
+    title = t("Location (GPS) is off");
+    msg = t("Turn on Location in the phone's quick settings, then come back to the app.");
+    if (n && n.openLocationSettings) btns = `<button class="btn primary wide" data-act="locsettings">${t("Open location settings")}</button>` + btns.replace("btn primary wide", "btn wide");
+  } else {
+    title = t("Location is not working");
+    msg = t("The phone could not give a location.") + (s.errText ? ` (${esc(s.errText)})` : "");
+  }
+  return `<div class="block"><div><b>${title}</b><p>${msg}</p>${btns}<p class="muted small" style="margin-top:12px">${t("The office can see when your location is off.")}</p></div></div>`;
+}
 
 /* ---------- MAP ---------- */
 let layers = null;
 function mapView() {
   const isAdmin = canEdit();
-  $("#main").innerHTML = (isStaff() ? "" : offBlock()) + `
+  $("#main").innerHTML = offBlock() + `
   <div class="mapwrap">
     <div id="map"></div>
     <aside class="side">
@@ -542,14 +596,13 @@ function confirmBox(msg, onYes) {
 /* ---------- DRIVER: MY ROUTE ---------- */
 function myRouteView() {
   const r = S.routeFor(user.id), ids = (r && r.shopIds) || [], vs = visitsOn(S.today()).filter(v => v.driverId === user.id);
-  const v = S.get("vehicles", (r && r.vehicleId) || (S.get("drivers", user.id) || {}).vehicleId), tt = totals(vs), on = Track.on();
+  const v = S.get("vehicles", (r && r.vehicleId) || (S.get("drivers", user.id) || {}).vehicleId), tt = totals(vs);
   $("#main").innerHTML = offBlock() + `
   <div class="page narrow">
     <h1>${t("My route today")}</h1>
     <p class="muted">${v ? t("Vehicle") + " " + esc(v.plate) + " · " : ""}${r ? t("{n} shops", { n: ids.length }) : t("No route assigned yet. Contact the office.")}</p>
-    <div class="share ${on ? "on" : ""}"><div><b>${on ? t("Location sharing is on") : t("Location sharing is off")}</b>
-      <small>${NATIVE ? t("Keep this on during work. It keeps working when the screen is off.") : t("Works only while this page is open. Install the MSG Route & Fleet app for all-day tracking.")}</small></div>
-      ${NATIVE && on ? "" : `<button class="btn ${on ? "" : "primary"}" data-act="share">${on ? t("Stop") : t("Start")}</button>`}</div>
+    <div class="share on"><div><b>${t("Location sharing is on")} ✓</b>
+      <small>${NATIVE ? (Track.bg() ? t("It keeps working when the screen is off.") : t("Keep the app open: background sharing could not start on this phone.")) : t("Works only while this page is open. Install the MSG Route & Fleet app for all-day tracking.")}</small></div></div>
     ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Route & Fleet app (Android)")}</a></p>` : ""}
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div><div class="kpi"><small>${t("Cartons")}</small><b>${tt.cartons}</b></div></div>
@@ -654,6 +707,8 @@ async function checkIn(shopId) {
   const s = S.get("shops", shopId);
   modal(`<p>${t("Getting your location…")}</p>`);
   const p = await freshPos();
+  if (!p) return modal(`<h2>${esc(s.name)}</h2><p class="warnbox">${t("Your location is needed to record a visit, and the phone could not give it. Go outside or near the shop entrance and try again.")}</p>
+    <div class="btns"><button class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary" data-act="checkin" data-id="${esc(shopId)}">${t("Try again")}</button></div>`);
   const noLoc = !hasLoc(s), acc = C.LOC_ACCURACY_M || 50, weak = noLoc && p && (p.acc || 0) > acc;
   const setsLoc = noLoc && !!p && !weak;
   if (setsLoc) S.upsert("shops", { id: s.id, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6), locBy: user.id, locAt: Date.now() });
@@ -743,8 +798,9 @@ document.addEventListener("click", async e => {
     case "reject": confirmBox(t("Reject this shop? It will be removed from the list."), () => { S.upsert("shops", { id, status: "rejected" }); toast(t("Shop rejected")); }); break;
     case "addstaff": staffForm(); break;
     case "staffremove": confirmBox(t("Remove this person's access to the system?"), () => S.removeUserAccess(id).then(() => toast(t("Access removed")))); break;
-    case "fixloc": await Track.fix(); break;
-    case "share": Track.on() ? Track.stop() : await Track.start(); VIEWS[view](); break;
+    case "fixloc": await Track.restart(); break;
+    case "locretry": await Track.restart(); break;
+    case "locsettings": await Track.fix(); break;
   }
 });
 document.addEventListener("change", e => { const r = e.target.closest(".rolesel"); if (r) S.setUserRole(r.dataset.id, r.value).then(() => toast(t("Role updated")));
