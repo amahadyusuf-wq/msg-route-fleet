@@ -30,6 +30,7 @@ window.MSG_CONFIG = {
     "Daanta Waqooyi (North of Road 1)": "Tukaamada ka xiga waqooyiga Waddada 1aad – shops north of Road No. 1",
     "Daanta Koonfureed (South of Road 1)": "Tukaamada ka xiga koonfurta Waddada 1aad – shops south of Road No. 1"
   },
+  REPORTS_OWNER_ONLY: true,         // testing: email reports go only to ADMIN_EMAILS until switched off
   PHOTO_MAX_PX: 720,                // visit photos are shrunk to this size (about 50 KB each)
   PHOTO_KEEP_DAYS: 120              // photos older than this are removed automatically to stay in the free tier
 };

@@ -49,7 +49,8 @@ const maxTo = periods.reduce((m, p) => p.to > m ? p.to : m, today);
 const [shops, drivers, vehicles, users, routes, visits, handovers, tracks] = await Promise.all([
   all("shops"), all("drivers"), all("vehicles"), all("users"), range("routes", minFrom, maxTo), range("visits", minFrom, maxTo), range("handovers", minFrom, maxTo), range("tracks", today, today)]);
 
-const to = [...new Set([...OWNERS, ...users.filter(u => u.dailyReport && u.email && ["admin", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
+const OWNER_ONLY = /REPORTS_OWNER_ONLY:\s*true/.test(cfg);
+const to = OWNER_ONLY ? OWNERS : [...new Set([...OWNERS, ...users.filter(u => u.dailyReport && u.email && ["admin", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
 const tx = SMTP_USER && SMTP_PASS ? nodemailer.createTransport({ service: "gmail", auth: { user: SMTP_USER, pass: SMTP_PASS } }) : null;
 const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"].find(c => { try { execFileSync("which", [c], { stdio: "ignore" }); return true; } catch (e) { return false; } });
 
