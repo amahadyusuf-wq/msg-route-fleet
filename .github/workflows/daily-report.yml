@@ -1,8 +1,8 @@
 name: Scheduled reports (daily, weekly, monthly)
 on:
   schedule:
-    - cron: "37 17 * * *"   # 20:37 Hargeisa time (UTC+3), off the busy half-hour
-    - cron: "52 17 * * *"   # 20:52 backup: sends only if the first run has not
+    - cron: "5 17 * * *"    # 20:05 Hargeisa time (UTC+3)
+    - cron: "20 17 * * *"   # 20:20 backup: sends only if the first run has not
   workflow_dispatch:
     inputs:
       date: { description: "Report date YYYY-MM-DD (empty = today)", required: false }
