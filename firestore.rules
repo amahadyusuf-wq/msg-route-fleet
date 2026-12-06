@@ -73,6 +73,13 @@ service cloud.firestore {
         && request.resource.data.img is string && request.resource.data.img.size() < 400000;
       allow delete: if isAdmin();
     }
+    // change history: each person records their own changes; nobody can edit or delete an entry
+    match /audit/{id} {
+      allow read: if canView();
+      allow create: if (isStaff() || isDriver()) && request.resource.data.uid == request.auth.uid;
+    }
+    // free-plan usage figures, written by the evening report job
+    match /meta/usage { allow read: if isAdmin(); }
     match /positions/{driverId} {
       allow read: if canView() || (signedIn() && driverId == myDriver());
       allow write: if isAdmin() || (signedIn() && driverId == myDriver());

@@ -42,6 +42,26 @@
     };
   }
 
+  // change history: who changed shops, cash, drivers, vehicles and logins, and when
+  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name" };
+  const AUDIT_SKIP = ["id", "lastVisit", "locAt", "locBy", "infoBy", "lat", "lng"];
+  const short = v => v == null ? "" : (typeof v === "object" ? JSON.stringify(v, Object.keys(v).sort()) : String(v)).slice(0, 120);
+  function auditEntry(col, id, action, before, after, who, drivers) {
+    if (!(col in AUDITED) || !who) return null;
+    const b = before || {}, a = after || {};
+    let changes = [];
+    if (action !== "delete") {
+      changes = Object.keys(a).filter(k => !AUDIT_SKIP.includes(k) && short(a[k]) !== short(b[k]))
+        .map(k => ({ f: k, from: action === "create" ? "" : short(b[k]), to: short(a[k]) }));
+      if ((a.lat !== undefined || a.lng !== undefined) && (short(a.lat) !== short(b.lat) || short(a.lng) !== short(b.lng)))
+        changes.push({ f: "location", from: b.lat != null ? b.lat + ", " + b.lng : "", to: a.lat != null && a.lat !== "" ? a.lat + ", " + a.lng : "" });
+      if (action === "update" && !changes.length) return null;
+    }
+    const src = { ...b, ...a }, key = AUDITED[col];
+    const label = key ? src[key] : ((drivers.find(d => d.id === src.driverId) || {}).name || "") + " " + (src.currency === "SLSH" ? "SLSH " : "$") + (src.amount || 0);
+    return { at: Date.now(), date: today(), uid: who.uid || "", by: who.name || who.email || "", role: who.role || "", col, docId: id, label: short(label), action, changes };
+  }
+
   // shared read helpers over a cache object
   function base(db) {
     return {
@@ -57,7 +77,9 @@
   /* ================= DEMO ADAPTER ================= */
   function demoStore() {
     const KEY = "msg-route-v1";
-    let db; const photos = {};
+    let db; const photos = {}, hist = [];
+    const who = () => { try { return JSON.parse(sessionStorage.getItem("msg-user")); } catch (e) { return null; } };
+    const log = (col, id, action, b, a) => { const e = auditEntry(col, id, action, b, a, who(), db.drivers); if (e) hist.unshift(e); };
     try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
     if (!db) db = seed();
     COLS.forEach(c => db[c] = db[c] || []);
@@ -68,8 +90,11 @@
       mode: "demo",
       ready: () => Promise.resolve(),
       upsert(col, obj) { if (!obj.id) obj.id = uid(); const i = db[col].findIndex(x => x.id === obj.id);
+        log(col, obj.id, i >= 0 ? "update" : "create", i >= 0 ? { ...db[col][i] } : null, obj);
         if (i >= 0) db[col][i] = { ...db[col][i], ...obj }; else db[col].push(obj); changed(); return Promise.resolve(obj); },
-      remove(col, id) { db[col] = db[col].filter(x => x.id !== id); changed(); return Promise.resolve(); },
+      remove(col, id) { log(col, id, "delete", db[col].find(x => x.id === id), null); db[col] = db[col].filter(x => x.id !== id); changed(); return Promise.resolve(); },
+      history: n => Promise.resolve(hist.slice(0, n)),
+      usage: () => Promise.resolve(null),
       addVisit(v) { v.id = uid(); db.visits.push(v); const s = db.shops.find(x => x.id === v.shopId);
         if (s) { s.balance[v.currency] = (s.balance[v.currency] || 0) + (+v.sale || 0) - (+v.collected || 0); s.lastVisit = v.date; } changed(); return Promise.resolve(v); },
       savePhoto(id, rec) { photos[id] = rec; return Promise.resolve(); },
@@ -132,6 +157,10 @@
       return { ...snap.data(), uid: user.uid };
     }
     const clean = o => { const x = { ...o }; delete x.id; Object.keys(x).forEach(k => x[k] === undefined && delete x[k]); return x; };
+    const log = (col, id, action, b, a) => {
+      const e = auth.currentUser && auditEntry(col, id, action, b, a, profile && { ...profile, uid: auth.currentUser.uid }, db.drivers);
+      if (e) fs.collection("audit").add(e).catch(err => console.warn("history", err));
+    };
 
     return Object.assign(base(() => db), {
       mode: "cloud",
@@ -151,10 +180,15 @@
       signOut: () => auth.signOut(),
       upsert(col, obj) {
         const id = obj.id || fs.collection(col).doc().id; obj = { ...obj, id };
-        const i = db[col].findIndex(x => x.id === id); if (i >= 0) db[col][i] = { ...db[col][i], ...obj }; else db[col].push(obj); emit();
+        const i = db[col].findIndex(x => x.id === id);
+        log(col, id, i >= 0 ? "update" : "create", i >= 0 ? { ...db[col][i] } : null, obj); if (i >= 0) db[col][i] = { ...db[col][i], ...obj }; else db[col].push(obj); emit();
         return fs.collection(col).doc(id).set(clean(obj), { merge: true }).then(() => obj);
       },
-      remove(col, id) { db[col] = db[col].filter(x => x.id !== id); emit(); return fs.collection(col).doc(id).delete(); },
+      remove(col, id) { log(col, id, "delete", db[col].find(x => x.id === id), null); db[col] = db[col].filter(x => x.id !== id); emit(); return fs.collection(col).doc(id).delete(); },
+      // change history, read on demand (not live) to keep database reads low
+      history: n => fs.collection("audit").orderBy("at", "desc").limit(n).get().then(q => q.docs.map(d => ({ id: d.id, ...d.data() }))),
+      // free-plan usage, written each evening by the report job
+      usage: () => fs.collection("meta").doc("usage").get().then(d => d.exists ? d.data() : null).catch(() => null),
       addVisit(v) {
         const ref = fs.collection("visits").doc(); v.id = ref.id;
         const b = fs.batch(); b.set(ref, clean(v));
@@ -177,12 +211,13 @@
       async createStaffLogin(email, pw, name, role) {
         const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
         const cred = await sec.auth().createUserWithEmailAndPassword(email.toLowerCase(), pw);
-        await fs.collection("users").doc(cred.user.uid).set({ role: ["admin", "viewer"].includes(role) ? role : "office", name, email: email.toLowerCase(), dailyReport: role !== "office" });
+        const rec = { role: ["admin", "viewer"].includes(role) ? role : "office", name, email: email.toLowerCase(), dailyReport: role !== "office" };
+        await fs.collection("users").doc(cred.user.uid).set(rec); log("users", cred.user.uid, "create", null, rec);
         await sec.auth().signOut();
       },
-      setUserRole: (uid, role) => fs.collection("users").doc(uid).set({ role }, { merge: true }),
-      setUserReport: (uid, on) => fs.collection("users").doc(uid).set({ dailyReport: !!on }, { merge: true }),
-      removeUserAccess: uid => fs.collection("users").doc(uid).delete(),
+      setUserRole: (uid, role) => { const u = (db.users || []).find(x => x.id === uid); log("users", uid, "update", u, { role, name: u && u.name }); return fs.collection("users").doc(uid).set({ role }, { merge: true }); },
+      setUserReport: (uid, on) => { const u = (db.users || []).find(x => x.id === uid); log("users", uid, "update", u, { dailyReport: !!on, name: u && u.name }); return fs.collection("users").doc(uid).set({ dailyReport: !!on }, { merge: true }); },
+      removeUserAccess: uid => { log("users", uid, "delete", (db.users || []).find(x => x.id === uid), null); return fs.collection("users").doc(uid).delete(); },
       // Create (or reset) a driver's phone + PIN login without signing the admin out.
       // A reset makes a fresh login and retires the old one, so no server is needed.
       async createDriverLogin(phone, pin, driverId, name, oldUid) {
@@ -192,6 +227,7 @@
         const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
         const cred = await sec.auth().createUserWithEmailAndPassword(email, pin);
         await fs.collection("users").doc(cred.user.uid).set({ role: "driver", driverId, name, login: d });
+        log("users", cred.user.uid, "create", null, { name, role: "driver", login: d });
         await fs.collection("logins").doc(d).set({ email, driverId });
         const old = oldUid || (prev.exists ? prev.data().uid : null);
         if (old && old !== cred.user.uid) await fs.collection("users").doc(old).delete().catch(() => {});

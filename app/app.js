@@ -19,7 +19,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && (user.role === "admin" || user.role === "office");
 const ROLE = { admin: "Admin", office: "Office", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -62,9 +62,9 @@ $("#cloudLogin").onsubmit = async e => {
 $("#logout").onclick = async () => { try { sessionStorage.removeItem("msg-user"); } catch (e) {} Track.stop(); await S.signOut(); showLogin(); };
 
 const NAV = {
-  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["staff", "Office team"], ["settings", "Settings"]],
+  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"]],
   office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"]],
-  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"]],
+  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"]],
   driver: [["myroute", "My route"], ["map", "Map"]]
 };
 function start() {
@@ -569,6 +569,23 @@ function cashForm() {
 }
 
 /* ---------- SETTINGS ---------- */
+// free-plan usage (written each evening by the report job; read once per session)
+let USAGE;
+function usageCard() {
+  if (S.mode !== "cloud") return "";
+  if (USAGE === undefined) { USAGE = null; S.usage().then(u => { USAGE = u || false; if (view === "settings") settingsView(); }); }
+  const u = USAGE;
+  const bar = (label, n, max, unit) => { const pc = Math.min(100, Math.round((n || 0) / max * 100));
+    return `<div class="ubar-row"><div><span>${t(label)}</span><b>${(Math.round((n || 0) * 10) / 10).toLocaleString()} / ${max.toLocaleString()}${unit || ""} · ${pc}%</b></div><div class="ubar"><i class="${pc >= 80 ? "hi" : pc >= 50 ? "mid" : ""}" style="width:${Math.max(pc, 1)}%"></i></div></div>`; };
+  return `<div class="card"><b>${t("Free-plan usage")}</b>
+    ${!u ? `<p class="muted">${u === null ? t("Loading…") : t("No figures yet. They appear after the next evening report.")}</p>` : `
+    <p class="muted small">${t("Last 24 hours, updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention.", { t: new Date(u.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })}</p>
+    ${u.err ? `<p class="note">${t("Daily reads and writes are not available yet: the report account needs the 'Monitoring Viewer' permission.")}</p>` :
+      bar("Database reads (per day)", u.reads, 50000) + bar("Database writes (per day)", u.writes, 20000) + bar("Database deletes (per day)", u.deletes, 20000)}
+    ${u.storageMB != null ? bar("Storage used (about)", u.storageMB, 1024, " MB") : ""}
+    <p class="muted small">${t("Photos kept: {p} · Visits: {v} · Shops: {s}", { p: (u.photos || 0).toLocaleString(), v: (u.visits || 0).toLocaleString(), s: (u.shops || 0).toLocaleString() })}</p>`}
+  </div>`;
+}
 function settingsView() {
   const apk = new URL(C.APK_URL, location.href).href;
   $("#main").innerHTML = `
@@ -579,6 +596,7 @@ function settingsView() {
     <div class="card"><b>${t("MSG Route & Fleet app (Android)")}</b><p class="muted">${t("One app for everyone: drivers, office staff and management. What each person sees and can do depends on their role. Only drivers are tracked, in the background during work.")}</p>
       <a class="btn primary" href="${esc(apk)}">${t("Download the Android app")}</a>
       <p class="muted small">${t("Send these links by WhatsApp:")}<br>${t("App")}: <code>${esc(apk)}</code><br>${t("Website")}: <code>${esc(location.origin)}</code></p></div>
+    ${usageCard()}
     <div class="card"><b>${t("Route zones (Hargeisa)")}</b><ul class="list">${C.ZONES.map(z => `<li><b>${esc(z)}</b><small>${esc((C.ZONE_AREAS || {})[z] || "")}</small></li>`).join("")}</ul></div>
     <div class="card"><b>${t("Backup")}</b><p class="muted">${t("Download all data as a file, or restore from a backup.")}</p>
       <div class="btns"><button class="btn" data-act="backup">${t("Download backup")}</button><label class="btn">${t("Restore…")}<input type="file" id="restore" accept=".json" hidden></label></div></div>
@@ -587,6 +605,50 @@ function settingsView() {
     `<div class="card"><b>${t("Move demo data to the cloud")}</b><p class="muted">${t("Download a backup from the demo version, then use Restore here to upload all shops, drivers, vehicles and routes.")}</p></div>`}
   </div>`;
   $("#restore").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(async tx => { try { await S.importJSON(tx); toast(t("Backup restored")); } catch (err) { toast(err.message); } }); };
+}
+/* ---------- CHANGE HISTORY (admin + management) ---------- */
+// loaded on demand, not live, so it costs only one read per entry shown
+let HIST = null, histN = 0, histQ = "", histCol = "";
+const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"]];
+const HIST_FIELDS = { name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
+  location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
+  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN" };
+function histVal(f, v) {
+  if (v === "" || v == null) return "—";
+  if (f === "driverId" || f === "addedBy") return (S.get("drivers", v) || {}).name || v;
+  if (f === "vehicleId") return (S.get("vehicles", v) || {}).plate || v;
+  if (f === "pin") return "••••";
+  if (f === "status") return t(v === "active" ? "Active" : v);
+  if (v === "true" || v === "false") return t(v === "true" ? "Yes" : "No");
+  if (v[0] === "{") { try { const o = JSON.parse(v);
+    if (o.amount !== undefined) return money(o.amount, o.currency);
+    const ks = Object.keys(o).filter(k => /^[A-Z]{3,4}$/.test(k)).sort((a, b) => (b === "USD") - (a === "USD")), nz = ks.filter(k => +o[k]);
+    return (nz.length ? nz : ks.slice(0, 1)).map(k => money(o[k], k)).join(", ") || v; } catch (e) {} }
+  return v;
+}
+function loadHistory(n) {
+  histN = n; S.history(n).then(h => { HIST = h; if (view === "history") historyView(); }).catch(e => { HIST = []; toast(e.message); });
+}
+function historyView() {
+  if (HIST === null && !histN) loadHistory(200);
+  const ACT = { create: "added", update: "changed", delete: "deleted" };
+  const q = histQ.toLowerCase();
+  const rows = (HIST || []).filter(e => (!histCol || e.col === histCol) && (!q || [e.label, e.by].join(" ").toLowerCase().includes(q)));
+  $("#main").innerHTML = `
+  <div class="page narrow">
+    <h1>${t("Change history")}</h1>
+    <p class="muted">${t("Who added, changed or deleted shops, cash entries, drivers, vehicles and logins, and when. Entries cannot be edited or deleted.")}</p>
+    <div class="row hist-f"><input id="hq" placeholder="${t("Search name or person")}" value="${esc(histQ)}">
+      <select id="hc">${HIST_COLS.map(([k, l]) => `<option value="${k}" ${k === histCol ? "selected" : ""}>${t(l)}</option>`).join("")}</select>
+      <button class="btn sm" data-act="histload">${t("Refresh")}</button></div>
+    ${HIST === null ? `<p class="muted">${t("Loading…")}</p>` : !rows.length ? `<p class="muted">${t("No changes recorded yet.")}</p>` :
+    `<ul class="list hist">${rows.map(e => `<li><div><b>${esc(e.label || "—")}</b> <span class="tag ${e.action}">${t(ACT[e.action] || e.action)}</span>
+      <small>${esc(new Date(e.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(e.by)}${e.role ? " (" + esc(t(e.role === "driver" ? "Driver" : ROLE[e.role] || e.role)) + ")" : ""} · ${t((HIST_COLS.find(c => c[0] === e.col) || ["", e.col])[1])}</small>
+      ${(e.changes || []).length ? `<small class="chg">${e.changes.map(c => `${esc(t(HIST_FIELDS[c.f] || c.f))}: ${e.action === "create" ? "" : esc(histVal(c.f, c.from)) + " → "}${esc(histVal(c.f, c.to))}`).join("<br>")}</small>` : ""}</div></li>`).join("")}</ul>
+      ${(HIST || []).length >= histN ? `<div class="btns"><button class="btn" data-act="histmore">${t("Show older")}</button></div>` : ""}`}
+  </div>`;
+  $("#hq").oninput = e => { histQ = e.target.value; const p = e.target.selectionStart; historyView(); const i = $("#hq"); i.focus(); i.setSelectionRange(p, p); };
+  $("#hc").onchange = e => { histCol = e.target.value; historyView(); };
 }
 function confirmBox(msg, onYes) {
   modal(`<h2>${t("Are you sure?")}</h2><p>${esc(msg)}</p><div class="btns"><span></span><button class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn danger" id="yes">${t("Yes, continue")}</button></div>`);
@@ -753,7 +815,7 @@ async function checkIn(shopId) {
 }
 
 /* ---------- ACTIONS ---------- */
-const VIEWS = { staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, myroute: myRouteView };
+const VIEWS = { staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, history: historyView, myroute: myRouteView };
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
@@ -791,6 +853,8 @@ document.addEventListener("click", async e => {
     case "rprev": stepReport(-1); break;
     case "rnext": stepReport(1); break;
     case "addcash": cashForm(); break;
+    case "histload": HIST = null; loadHistory(200); historyView(); break;
+    case "histmore": loadHistory(histN + 200); break;
     case "delcash": if (confirm(t("Delete this cash entry?"))) { S.remove("handovers", id); VIEWS[view](); } break;
     case "pbok": { const s = S.get("shops", id), pb = s.proposedBalance, b = { ...bal(s) }; b[pb.currency] = (Number(b[pb.currency]) || 0) + Number(pb.amount); S.upsert("shops", { id, balance: b, proposedBalance: null }); toast(t("Balance confirmed")); break; }
     case "pbno": S.upsert("shops", { id, proposedBalance: null }); toast(t("Balance rejected")); break;

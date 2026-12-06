@@ -41,6 +41,44 @@ if (!DRY) {
   console.log("Old photos removed:", old.size);
 }
 
+// free-plan usage over the last 24 hours (shown in Settings and, while reports go to the owner only, in the email)
+async function usage() {
+  const u = { at: Date.now() };
+  try {
+    const pid = JSON.parse(SA).project_id, tok = (await admin.app().options.credential.getAccessToken()).access_token;
+    const end = new Date(), start = new Date(Date.now() - 864e5);
+    const get = async m => {
+      const q = new URLSearchParams({ filter: `metric.type="firestore.googleapis.com/document/${m}"`, "interval.startTime": start.toISOString(), "interval.endTime": end.toISOString(),
+        "aggregation.alignmentPeriod": "86400s", "aggregation.perSeriesAligner": "ALIGN_SUM", "aggregation.crossSeriesReducer": "REDUCE_SUM" });
+      const r = await fetch(`https://monitoring.googleapis.com/v3/projects/${pid}/timeSeries?${q}`, { headers: { Authorization: "Bearer " + tok } });
+      const j = await r.json(); if (!r.ok) throw new Error(((j.error || {}).status || r.status) + ": " + ((j.error || {}).message || "").slice(0, 200));
+      return (j.timeSeries || []).reduce((s, ts) => s + ts.points.reduce((a, p) => a + +(p.value.int64Value || 0), 0), 0);
+    };
+    [u.reads, u.writes, u.deletes] = await Promise.all(["read_count", "write_count", "delete_count"].map(get));
+  } catch (e) { u.err = String(e.message || e); }
+  try {
+    const cnt = async n => (await db.collection(n).count().get()).data().count;
+    [u.photos, u.tracks, u.visits, u.shops, u.audit] = await Promise.all(["photos", "tracks", "visits", "shops", "audit"].map(cnt));
+    const s = await db.collection("photos").orderBy("at", "desc").limit(10).get();
+    const avg = s.empty ? 60000 : s.docs.reduce((a, d) => a + (d.data().img || "").length, 0) / s.size;
+    u.storageMB = Math.round((u.photos * avg + u.tracks * 300 + (u.visits + u.shops + u.audit) * 800) / 1048576 * 10) / 10;
+  } catch (e) { u.err2 = String(e.message || e); }
+  return u;
+}
+const use = await usage();
+console.log("Usage:", JSON.stringify(use));
+if (!DRY) await db.collection("meta").doc("usage").set(use);
+const pc = (n, m) => Math.round((n || 0) / m * 100);
+const useHtml = `<p style="font:12px Arial,sans-serif;color:#666;margin:18px 0 0;border-top:1px solid #ddd;padding-top:8px"><b>Free-plan usage, last 24 hours</b> (only you see this): ` +
+  (use.err ? "reads/writes not available yet (needs the Monitoring Viewer permission)" : `reads ${(use.reads || 0).toLocaleString()} of 50,000 (${pc(use.reads, 5e4)}%) · writes ${(use.writes || 0).toLocaleString()} of 20,000 (${pc(use.writes, 2e4)}%)`) +
+  (use.storageMB != null ? ` · storage about ${use.storageMB} MB of 1,024 MB (${pc(use.storageMB, 1024)}%)` : "") + "</p>";
+
+// housekeeping: change-history entries older than a year
+if (!DRY) {
+  const oldA = await db.collection("audit").where("at", "<", Date.now() - 365 * 864e5).limit(400).get();
+  if (!oldA.empty) { const b = db.batch(); oldA.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
+}
+
 const all = async n => (await db.collection(n).get()).docs.map(d => ({ id: d.id, ...d.data() }));
 const range = async (n, a, b) => (await db.collection(n).where("date", ">=", a).where("date", "<=", b).get()).docs.map(d => ({ id: d.id, ...d.data() }));
 const periods = kinds.map(k => ({ kind: k, ...R.period(k, today) }));
@@ -64,6 +102,7 @@ for (const p of periods) {
   const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now() };
   const full = R.build({ ...data, logo: "file://" + LOGO });
   const mail = R.email({ ...data, logoCid: "logo" });
+  if (OWNER_ONLY) mail.html += useHtml;
   const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}`;
   const htmlFile = here(`./${base}.html`), pdfFile = here(`./${base}.pdf`);
   const banner = process.env.SAMPLE_BANNER ? `<style>.rpt .hd .rt::before{content:"${process.env.SAMPLE_BANNER}";display:inline-block;background:#e31e24;color:#fff;font:700 9px Arial;padding:1mm 3mm;border-radius:1mm;margin-bottom:1.5mm}</style>` : "";
