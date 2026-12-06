@@ -2,6 +2,8 @@
 (function () {
   const SO = {
     // change history & free-plan usage
+    "Updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention. Reads are not counted here; they stay low for a team this size.": "Fiid kasta waxa la cusboonaysiiyaa marka warbixinta maalinlaha la diro ({t}). Wixii ka hooseeya 50% waa caadi; wixii ka sarreeya 80% waa in la eegaa. Akhrinta halkan laguma tiriyo; way yar tahay koox intan le'eg.",
+    "Database writes today (about)": "Qoraalka xogta maanta (qiyaas)",
     "Change history": "Taariikhda isbeddelada",
     "Cash received": "Lacagta la keenay",
     "Logins": "Akoonnada",
@@ -23,11 +25,6 @@
     "PIN": "PIN",
     "Free-plan usage": "Isticmaalka qorshaha bilaashka ah",
     "No figures yet. They appear after the next evening report.": "Weli tiro ma jirto. Waxay soo baxaysaa warbixinta fiidka xigta kadib.",
-    "Last 24 hours, updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention.": "24-kii saacadood ee u dambeeyay; fiid kasta waxa la cusboonaysiiyaa marka warbixinta maalinlaha la diro ({t}). Wixii ka hooseeya 50% waa caadi; wixii ka sarreeya 80% waa in la eegaa.",
-    "Daily reads and writes are not available yet: the report account needs the 'Monitoring Viewer' permission.": "Akhrinta iyo qoraalka maalinlaha weli lama hayo: akoonka warbixinta waxa loo baahan yahay ogolaanshaha 'Monitoring Viewer'.",
-    "Database reads (per day)": "Akhrinta xogta (maalintii)",
-    "Database writes (per day)": "Qoraalka xogta (maalintii)",
-    "Database deletes (per day)": "Tirtirista xogta (maalintii)",
     "Storage used (about)": "Kaydka la isticmaalay (qiyaas)",
     "Photos kept: {p} · Visits: {v} · Shops: {s}": "Sawirrada la hayo: {p} · Booqashooyinka: {v} · Tukaamada: {s}",
     // login & general

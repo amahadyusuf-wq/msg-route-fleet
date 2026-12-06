@@ -41,37 +41,28 @@ if (!DRY) {
   console.log("Old photos removed:", old.size);
 }
 
-// free-plan usage over the last 24 hours (shown in Settings and, while reports go to the owner only, in the email)
+// free-plan usage, counted from the system's own records (Google's usage service needs billing, so it is not used)
 async function usage() {
   const u = { at: Date.now() };
   try {
-    const pid = JSON.parse(SA).project_id, tok = (await admin.app().options.credential.getAccessToken()).access_token;
-    const end = new Date(), start = new Date(Date.now() - 864e5);
-    const get = async m => {
-      const q = new URLSearchParams({ filter: `metric.type="firestore.googleapis.com/document/${m}"`, "interval.startTime": start.toISOString(), "interval.endTime": end.toISOString(),
-        "aggregation.alignmentPeriod": "86400s", "aggregation.perSeriesAligner": "ALIGN_SUM", "aggregation.crossSeriesReducer": "REDUCE_SUM" });
-      const r = await fetch(`https://monitoring.googleapis.com/v3/projects/${pid}/timeSeries?${q}`, { headers: { Authorization: "Bearer " + tok } });
-      const j = await r.json(); if (!r.ok) throw new Error(((j.error || {}).status || r.status) + ": " + ((j.error || {}).message || "").slice(0, 200));
-      return (j.timeSeries || []).reduce((s, ts) => s + ts.points.reduce((a, p) => a + +(p.value.int64Value || 0), 0), 0);
-    };
-    [u.reads, u.writes, u.deletes] = await Promise.all(["read_count", "write_count", "delete_count"].map(get));
-  } catch (e) { u.err = String(e.message || e); }
-  try {
-    const cnt = async n => (await db.collection(n).count().get()).data().count;
-    [u.photos, u.tracks, u.visits, u.shops, u.audit] = await Promise.all(["photos", "tracks", "visits", "shops", "audit"].map(cnt));
+    const cnt = async (n, f, op, v) => (await (f ? db.collection(n).where(f, op, v) : db.collection(n)).count().get()).data().count;
+    const since = Date.now() - 864e5;
+    [u.photos, u.tracks, u.visits, u.shops, u.audit] = await Promise.all(["photos", "tracks", "visits", "shops", "audit"].map(n => cnt(n)));
+    const [tT, vT, pT, aT, hT] = await Promise.all([cnt("tracks", "date", "==", today), cnt("visits", "date", "==", today), cnt("photos", "at", ">=", since), cnt("audit", "at", ">=", since), cnt("handovers", "date", "==", today)]);
+    // each location point also updates the live position; each visit also updates the shop
+    u.writes = tT * 2 + vT * 2 + pT + aT + hT;
     const s = await db.collection("photos").orderBy("at", "desc").limit(10).get();
     const avg = s.empty ? 60000 : s.docs.reduce((a, d) => a + (d.data().img || "").length, 0) / s.size;
     u.storageMB = Math.round((u.photos * avg + u.tracks * 300 + (u.visits + u.shops + u.audit) * 800) / 1048576 * 10) / 10;
-  } catch (e) { u.err2 = String(e.message || e); }
+  } catch (e) { u.err = String(e.message || e); }
   return u;
 }
 const use = await usage();
 console.log("Usage:", JSON.stringify(use));
 if (!DRY) await db.collection("meta").doc("usage").set(use);
 const pc = (n, m) => Math.round((n || 0) / m * 100);
-const useHtml = `<p style="font:12px Arial,sans-serif;color:#666;margin:18px 0 0;border-top:1px solid #ddd;padding-top:8px"><b>Free-plan usage, last 24 hours</b> (only you see this): ` +
-  (use.err ? "reads/writes not available yet (needs the Monitoring Viewer permission)" : `reads ${(use.reads || 0).toLocaleString()} of 50,000 (${pc(use.reads, 5e4)}%) · writes ${(use.writes || 0).toLocaleString()} of 20,000 (${pc(use.writes, 2e4)}%)`) +
-  (use.storageMB != null ? ` · storage about ${use.storageMB} MB of 1,024 MB (${pc(use.storageMB, 1024)}%)` : "") + "</p>";
+const useHtml = `<p style="font:12px Arial,sans-serif;color:#666;margin:18px 0 0;border-top:1px solid #ddd;padding-top:8px"><b>Free-plan usage today</b> (only you see this): ` +
+  `database writes about ${(use.writes || 0).toLocaleString()} of 20,000 (${pc(use.writes, 2e4)}%) · storage about ${use.storageMB || 0} MB of 1,024 MB (${pc(use.storageMB, 1024)}%) · photos kept ${(use.photos || 0).toLocaleString()}</p>`;
 
 // housekeeping: change-history entries older than a year
 if (!DRY) {

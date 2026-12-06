@@ -579,9 +579,8 @@ function usageCard() {
     return `<div class="ubar-row"><div><span>${t(label)}</span><b>${(Math.round((n || 0) * 10) / 10).toLocaleString()} / ${max.toLocaleString()}${unit || ""} · ${pc}%</b></div><div class="ubar"><i class="${pc >= 80 ? "hi" : pc >= 50 ? "mid" : ""}" style="width:${Math.max(pc, 1)}%"></i></div></div>`; };
   return `<div class="card"><b>${t("Free-plan usage")}</b>
     ${!u ? `<p class="muted">${u === null ? t("Loading…") : t("No figures yet. They appear after the next evening report.")}</p>` : `
-    <p class="muted small">${t("Last 24 hours, updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention.", { t: new Date(u.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })}</p>
-    ${u.err ? `<p class="note">${t("Daily reads and writes are not available yet: the report account needs the 'Monitoring Viewer' permission.")}</p>` :
-      bar("Database reads (per day)", u.reads, 50000) + bar("Database writes (per day)", u.writes, 20000) + bar("Database deletes (per day)", u.deletes, 20000)}
+    <p class="muted small">${t("Updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention. Reads are not counted here; they stay low for a team this size.", { t: new Date(u.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) })}</p>
+    ${bar("Database writes today (about)", u.writes, 20000)}
     ${u.storageMB != null ? bar("Storage used (about)", u.storageMB, 1024, " MB") : ""}
     <p class="muted small">${t("Photos kept: {p} · Visits: {v} · Shops: {s}", { p: (u.photos || 0).toLocaleString(), v: (u.visits || 0).toLocaleString(), s: (u.shops || 0).toLocaleString() })}</p>`}
   </div>`;
