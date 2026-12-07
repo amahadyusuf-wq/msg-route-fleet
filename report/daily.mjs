@@ -79,7 +79,8 @@ const [shops, drivers, vehicles, users, routes, visits, handovers, tracks] = awa
   all("shops"), all("drivers"), all("vehicles"), all("users"), range("routes", minFrom, maxTo), range("visits", minFrom, maxTo), range("handovers", minFrom, maxTo), range("tracks", today, today)]);
 
 const OWNER_ONLY = /REPORTS_OWNER_ONLY:\s*true/.test(cfg);
-const to = OWNER_ONLY ? OWNERS : [...new Set([...OWNERS, ...users.filter(u => u.dailyReport && u.email && ["admin", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
+const EXTRA = [...(cfg.match(/REPORT_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());
+const to = OWNER_ONLY ? [...new Set([...OWNERS, ...EXTRA])] : [...new Set([...OWNERS, ...EXTRA, ...users.filter(u => u.dailyReport && u.email && ["admin", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
 const tx = SMTP_USER && SMTP_PASS ? nodemailer.createTransport({ service: "gmail", auth: { user: SMTP_USER, pass: SMTP_PASS } }) : null;
 const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"].find(c => { try { execFileSync("which", [c], { stdio: "ignore" }); return true; } catch (e) { return false; } });
 
@@ -93,7 +94,7 @@ for (const p of periods) {
   const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now() };
   const full = R.build({ ...data, logo: "file://" + LOGO });
   const mail = R.email({ ...data, logoCid: "logo" });
-  if (OWNER_ONLY) mail.html += useHtml;
+  if (to.every(e => OWNERS.includes(e))) mail.html += useHtml;   // usage figures only when the email goes to the owner alone
   const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}`;
   const htmlFile = here(`./${base}.html`), pdfFile = here(`./${base}.pdf`);
   const banner = process.env.SAMPLE_BANNER ? `<style>.rpt .hd .rt::before{content:"${process.env.SAMPLE_BANNER}";display:inline-block;background:#e31e24;color:#fff;font:700 9px Arial;padding:1mm 3mm;border-radius:1mm;margin-bottom:1.5mm}</style>` : "";

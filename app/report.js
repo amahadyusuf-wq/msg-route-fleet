@@ -181,6 +181,18 @@
       ${last ? legend() : ""}${footer(d)}</div>`;
   }
 
+  // a clear notice when nothing happened, and when the system is still waiting for drivers and shops to be added
+  function quiet(d, R) {
+    const none = !R.perDriver.some(p => p.n) && !CUR.some(c => R.handed[c]);
+    if (!none) return null;
+    const nd = (d.drivers || []).filter(x => x.active !== false).length, ns = (d.shops || []).filter(s => s.status !== "pending").length, nv = (d.vehicles || []).length;
+    const span = { daily: "this day", weekly: "this week", monthly: "this month" }[d.kind] || "this period";
+    const head = `No activity recorded for ${span}: no shop visits, sales or cash handovers.`;
+    const setup = nd <= 1 || ns < 10 || !nv;
+    const body = setup ? `The system is not in daily use yet. Registered so far: ${nd} driver${nd === 1 ? "" : "s"}, ${ns} shop${ns === 1 ? "" : "s"} and ${nv} vehicle${nv === 1 ? "" : "s"}. Drivers, vehicles and shops still need to be added (onboarding) and drivers need to start using the app; activity will appear here from then on.`
+      : `${nd} drivers, ${ns} shops and ${nv} vehicles are registered, but nothing was recorded. Check that drivers are signing in to the app and that routes are planned.`;
+    return { head, body, setup };
+  }
   function build(d) {
     const R = compute(d), kind = d.kind || "custom", title = TITLE[kind] || TITLE.custom;
     if (d.driverId) { const p = R.perDriver[0]; return { css: CSS, stats: R, html: `<div class="rpt">${p ? driverSheet(d, R, p, false) : `<div class="pg">${header(d, "Driver sheet")}<p>No activity.</p></div>`}</div>` }; }
@@ -188,6 +200,7 @@
     const cashRows = R.perDriver.map(p => `<tr><td><b>${esc(p.x.name)}</b></td><td class="n">${esc(curTxt(p.col))}</td><td class="n">${esc(curTxt(p.handed))}</td><td class="n">${diffCell(p.diff)}</td></tr>`).join("");
     const main = `<div class="pg">${header(d, title)}
       <h1>${esc(title.replace(" report", ""))} <em>activity</em></h1><p class="sub">${esc(rangeTxt(R.from, R.to))} · Hargeisa · all drivers</p>
+      ${(q => q ? `<div style="border:1.5px solid #e8a317;background:#fff8e6;border-radius:2mm;padding:3mm 4mm;margin:3mm 0"><b style="font-size:11pt">${esc(q.head)}</b><p style="margin:1.5mm 0 0">${esc(q.body)}</p></div>` : "")(quiet(d, R))}
       <div class="kp"><div><small>Shops visited / planned</small><b>${R.visitedPlanned} / ${R.planned}</b></div><div><small>Sales</small><b>${esc(curTxt(R.sale))}</b></div><div class="hl"><small>Cash collected</small><b>${esc(curTxt(R.collected))}</b></div><div><small>Cartons sold</small><b>${R.cartons}</b></div>
         <div><small>Handed in to office</small><b>${esc(curTxt(R.handed))}</b></div><div class="${CUR.some(c => R.withDrivers[c] > 0) ? "rd" : ""}"><small>Cash still with drivers</small><b>${CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0"}</b></div><div><small>Owed by all shops (now)</small><b>${esc(curTxt(R.owedAll))}</b></div><div><small>Flagged / unplanned visits</small><b>${R.flagged.length} / ${R.unplanned.length}</b></div></div>
       <h2>Summary</h2><div class="sum"><p>${esc(overall(R))}</p>
@@ -223,6 +236,7 @@
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:720px;margin:auto;color:${INK}">
       <table width="100%" style="border-bottom:3px solid ${RED};padding-bottom:8px"><tr><td>${d.logoCid ? `<img src="cid:${d.logoCid}" width="40" style="vertical-align:middle"> ` : ""}<b style="font-size:16px;color:${RED};vertical-align:middle">MSG GROUP</b></td><td style="text-align:right;font-size:12px;color:${MUTE}">Route &amp; Fleet · ${esc(title)}</td></tr></table>
       <h2 style="margin:14px 0 2px">${esc(title)} – ${esc(rangeTxt(R.from, R.to))}</h2><p style="color:${MUTE};font-size:13px;margin:0 0 10px">The full branded report with charts, cash reconciliation and a sheet for each driver is attached as a PDF.</p>
+      ${(q => q ? `<div style="border:2px solid #e8a317;background:#fff8e6;border-radius:6px;padding:12px 14px;margin:8px 0 6px"><b style="font-size:15px">${esc(q.head)}</b><p style="font-size:13px;margin:6px 0 0">${esc(q.body)}</p></div>` : "")(quiet(d, R))}
       <table width="100%" cellspacing="5"><tr>${kpi("Shops visited / planned", `${R.visitedPlanned} / ${R.planned}`)}${kpi("Sales", esc(curTxt(R.sale)))}${kpi("Cash collected", esc(curTxt(R.collected)), 1)}${kpi("Cartons sold", R.cartons)}</tr>
         <tr>${kpi("Handed in to office", esc(curTxt(R.handed)))}${kpi("Cash still with drivers", CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0")}${kpi("Owed by all shops", esc(curTxt(R.owedAll)))}${kpi("Flagged / unplanned", `${R.flagged.length} / ${R.unplanned.length}`)}</tr></table>
       <h3 style="margin:18px 0 6px;font-size:14px">Summary</h3><p style="font-size:13px;margin:0 0 6px"><b>${esc(overall(R))}</b></p>
@@ -232,7 +246,8 @@
         ${R.perDriver.map(p => "<tr>" + td(`<b>${esc(p.x.name)}</b>${p.gaps.length ? `<br><span style="color:${RED};font-size:11px">location gaps ${esc(p.gaps.join(", "))}</span>` : ""}`) + td(`${p.done}/${p.planned}`) + td(p.ctn) + td(esc(curTxt(p.col))) + td(esc(curTxt(p.handed))) + td(CUR.filter(c => p.diff[c]).map(c => money(p.diff[c], c)).join(" + ") || "0", CUR.some(c => p.diff[c] > 0) ? `color:${RED};font-weight:700` : `color:${OK}`) + "</tr>").join("") || `<tr>${td("No driver activity.")}</tr>`}</table>
       <p style="font-size:13px;margin:14px 0 0">Planned shops not visited: <b>${R.missed.length}</b> · Waiting for office approval: <b>${R.pending.length + R.proposed.length}</b></p>
       <p style="margin-top:22px;font-size:12px;color:${MUTE};border-top:1px solid ${LINE};padding-top:8px">Open the system: <a href="${esc(d.appUrl || "https://msg-route-fleet.web.app")}" style="color:${RED}">${esc((d.appUrl || "https://msg-route-fleet.web.app").replace("https://", ""))}</a> · MSG Group of Companies · automatic report</p></div>`;
-    const subject = `MSG ${title} – ${rangeTxt(R.from, R.to)}: ${R.visitedPlanned}/${R.planned} shops, collected ${curTxt(R.collected)}`;
+    const q = quiet(d, R);
+    const subject = `MSG ${title} – ${rangeTxt(R.from, R.to)}: ` + (q ? `no activity recorded${q.setup ? " (onboarding pending)" : ""}` : `${R.visitedPlanned}/${R.planned} shops, collected ${curTxt(R.collected)}`);
     return { html, subject, stats: R };
   }
 
