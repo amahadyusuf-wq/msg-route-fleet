@@ -104,10 +104,13 @@ for (const p of periods) {
     try { execFileSync(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer", "--allow-file-access-from-files", `--print-to-pdf=${pdfFile}`, "file://" + htmlFile], { stdio: "ignore", timeout: 90000 }); pdf = existsSync(pdfFile) ? pdfFile : null; }
     catch (e) { console.log("PDF failed:", e.message); }
   }
-  console.log(mail.subject, "| PDF:", pdf ? "yes" : "no", "| To:", to.join(", "));
+  // the owner gets a hidden copy (BCC); the email is addressed to the other recipients
+  const shown = to.filter(e => !OWNERS.includes(e)), bcc = shown.length ? to.filter(e => OWNERS.includes(e)) : [];
+  const toList = shown.length ? shown : to;
+  console.log(mail.subject, "| PDF:", pdf ? "yes" : "no", "| To:", toList.join(", "), "| Bcc:", bcc.join(", ") || "-");
   if (DRY) { writeFileSync(here(`./${base}.email.html`), mail.html.replace("cid:logo", "file://" + LOGO)); continue; }
   if (!tx) { console.log("REPORT_SMTP_USER / REPORT_SMTP_PASS not set - email not sent"); continue; }
-  await tx.sendMail({ from: `"MSG Route & Fleet" <${SMTP_USER}>`, to: to.join(", "), subject: mail.subject, html: mail.html,
+  await tx.sendMail({ from: `"MSG Route & Fleet" <${SMTP_USER}>`, to: toList.join(", "), ...(bcc.length ? { bcc: bcc.join(", ") } : {}), subject: mail.subject, html: mail.html,
     attachments: [{ filename: "msg.png", path: LOGO, cid: "logo" }, ...(pdf ? [{ filename: base + ".pdf", path: pdf }] : [])] });
   console.log("Sent", p.kind, "to", to.length, "recipients");
   if (auto) await markRef.set({ [p.kind]: p.to }, { merge: true });
