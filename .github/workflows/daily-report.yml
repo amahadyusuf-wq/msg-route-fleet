@@ -4,10 +4,12 @@ on:
     # main trigger: cron-job.org at 20:35 Hargeisa time (exact). These are backups only:
     - cron: "15 18 * * *"   # 21:15 backup
     - cron: "45 18 * * *"   # 21:45 backup: sends only if the first run has not
+    - cron: "30 20 * * *"   # 23:30 late check: resends as "updated, final" only if figures changed
   workflow_dispatch:
     inputs:
       date: { description: "Report date YYYY-MM-DD (empty = today)", required: false }
       kind: { description: "daily, weekly or monthly (empty = automatic)", required: false }
+      mode: { description: "empty = normal, update = late check for changes", required: false }
 concurrency:
   group: msg-reports
   cancel-in-progress: false
@@ -28,3 +30,4 @@ jobs:
           REPORT_SMTP_PASS: ${{ secrets.REPORT_SMTP_PASS }}
           REPORT_DATE: ${{ github.event.inputs.date }}
           REPORT_KIND: ${{ github.event.inputs.kind }}
+          REPORT_MODE: ${{ github.event.schedule == '30 20 * * *' && 'update' || github.event.inputs.mode }}

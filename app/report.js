@@ -200,6 +200,7 @@
     const cashRows = R.perDriver.map(p => `<tr><td><b>${esc(p.x.name)}</b></td><td class="n">${esc(curTxt(p.col))}</td><td class="n">${esc(curTxt(p.handed))}</td><td class="n">${diffCell(p.diff)}</td></tr>`).join("");
     const main = `<div class="pg">${header(d, title)}
       <h1>${esc(title.replace(" report", ""))} <em>activity</em></h1><p class="sub">${esc(rangeTxt(R.from, R.to))} · Hargeisa · all drivers</p>
+      ${d.updateNote ? `<div style="border:1.5px solid #1f6feb;background:#eef5ff;border-radius:2mm;padding:3mm 4mm;margin:3mm 0"><b style="font-size:11pt">Updated report – final figures</b><p style="margin:1.5mm 0 0">${esc(d.updateNote)}</p></div>` : ""}
       ${(q => q ? `<div style="border:1.5px solid #e8a317;background:#fff8e6;border-radius:2mm;padding:3mm 4mm;margin:3mm 0"><b style="font-size:11pt">${esc(q.head)}</b><p style="margin:1.5mm 0 0">${esc(q.body)}</p></div>` : "")(quiet(d, R))}
       <div class="kp"><div><small>Shops visited / planned</small><b>${R.visitedPlanned} / ${R.planned}</b></div><div><small>Sales</small><b>${esc(curTxt(R.sale))}</b></div><div class="hl"><small>Cash collected</small><b>${esc(curTxt(R.collected))}</b></div><div><small>Cartons sold</small><b>${R.cartons}</b></div>
         <div><small>Handed in to office</small><b>${esc(curTxt(R.handed))}</b></div><div class="${CUR.some(c => R.withDrivers[c] > 0) ? "rd" : ""}"><small>Cash still with drivers</small><b>${CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0"}</b></div><div><small>Owed by all shops (now)</small><b>${esc(curTxt(R.owedAll))}</b></div><div><small>Flagged / unplanned visits</small><b>${R.flagged.length} / ${R.unplanned.length}</b></div></div>
@@ -236,6 +237,7 @@
     const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:720px;margin:auto;color:${INK}">
       <table width="100%" style="border-bottom:3px solid ${RED};padding-bottom:8px"><tr><td>${d.logoCid ? `<img src="cid:${d.logoCid}" width="40" style="vertical-align:middle"> ` : ""}<b style="font-size:16px;color:${RED};vertical-align:middle">MSG GROUP</b></td><td style="text-align:right;font-size:12px;color:${MUTE}">Route &amp; Fleet · ${esc(title)}</td></tr></table>
       <h2 style="margin:14px 0 2px">${esc(title)} – ${esc(rangeTxt(R.from, R.to))}</h2><p style="color:${MUTE};font-size:13px;margin:0 0 10px">The full branded report with charts, cash reconciliation and a sheet for each driver is attached as a PDF.</p>
+      ${d.updateNote ? `<div style="border:2px solid #1f6feb;background:#eef5ff;border-radius:6px;padding:12px 14px;margin:8px 0 6px"><b style="font-size:15px">Updated report – final figures</b><p style="font-size:13px;margin:6px 0 0">${esc(d.updateNote)}</p></div>` : ""}
       ${(q => q ? `<div style="border:2px solid #e8a317;background:#fff8e6;border-radius:6px;padding:12px 14px;margin:8px 0 6px"><b style="font-size:15px">${esc(q.head)}</b><p style="font-size:13px;margin:6px 0 0">${esc(q.body)}</p></div>` : "")(quiet(d, R))}
       <table width="100%" cellspacing="5"><tr>${kpi("Shops visited / planned", `${R.visitedPlanned} / ${R.planned}`)}${kpi("Sales", esc(curTxt(R.sale)))}${kpi("Cash collected", esc(curTxt(R.collected)), 1)}${kpi("Cartons sold", R.cartons)}</tr>
         <tr>${kpi("Handed in to office", esc(curTxt(R.handed)))}${kpi("Cash still with drivers", CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0")}${kpi("Owed by all shops", esc(curTxt(R.owedAll)))}${kpi("Flagged / unplanned", `${R.flagged.length} / ${R.unplanned.length}`)}</tr></table>
@@ -247,7 +249,7 @@
       <p style="font-size:13px;margin:14px 0 0">Planned shops not visited: <b>${R.missed.length}</b> · Waiting for office approval: <b>${R.pending.length + R.proposed.length}</b></p>
       <p style="margin-top:22px;font-size:12px;color:${MUTE};border-top:1px solid ${LINE};padding-top:8px">Open the system: <a href="${esc(d.appUrl || "https://msg-route-fleet.web.app")}" style="color:${RED}">${esc((d.appUrl || "https://msg-route-fleet.web.app").replace("https://", ""))}</a> · MSG Group of Companies · automatic report</p></div>`;
     const q = quiet(d, R);
-    const subject = `MSG ${title} – ${rangeTxt(R.from, R.to)}: ` + (q ? `no activity recorded${q.setup ? " (onboarding pending)" : ""}` : `${R.visitedPlanned}/${R.planned} shops, collected ${curTxt(R.collected)}`);
+    const subject = `MSG ${title}${d.updateNote ? " (updated, final)" : ""} – ${rangeTxt(R.from, R.to)}: ` + (q ? `no activity recorded${q.setup ? " (onboarding pending)" : ""}` : `${R.visitedPlanned}/${R.planned} shops, collected ${curTxt(R.collected)}`);
     return { html, subject, stats: R };
   }
 

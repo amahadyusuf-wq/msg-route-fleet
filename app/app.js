@@ -8,7 +8,14 @@ const money = (n, cur) => (cur === "SLSH" ? "SLSH " + Math.round(n || 0).toLocal
 const sumBy = (arr, f) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
 const nowTime = () => new Date().toTimeString().slice(0, 5);
 function distM(a, b, c, d) { const R = 6371000, r = x => x * Math.PI / 180; const x = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return Math.round(2 * R * Math.asin(Math.sqrt(x))); }
-const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? t("just now") : m < 60 ? t("{n} min ago", { n: m }) : t("{n} h ago", { n: Math.round(m / 60) }); };
+// a time with its day: "today 21:35", "yesterday 21:35" or "Fri 4 Dec, 21:35"
+const DAYS = { en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], so: ["Axad", "Isniin", "Talaado", "Arbaco", "Khamiis", "Jimce", "Sabti"] };
+const MONTHS = { en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], so: ["Jan", "Feb", "Mar", "Abr", "May", "Jun", "Luu", "Ago", "Seb", "Okt", "Nof", "Dis"] };
+const when = ts => { const d = new Date(ts), hm = d.toTimeString().slice(0, 5), day = x => new Date(x).toDateString(), L = T.lang === "so" ? "so" : "en";
+  if (day(ts) === day(Date.now())) return t("today {t}", { t: hm });
+  if (day(ts) === day(Date.now() - 864e5)) return t("yesterday {t}", { t: hm });
+  return `${DAYS[L][d.getDay()]} ${d.getDate()} ${MONTHS[L][d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : ""}, ${hm}`; };
+const ago = ts => { const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? t("just now") : m < 60 ? t("{n} min ago", { n: m }) : m < 720 ? t("{n} h ago", { n: Math.round(m / 60) }) : when(ts); };
 function toast(msg) { const el = $("#toast"); el.textContent = msg; el.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => el.hidden = true, 2800); }
 function modal(html) { $("#modalBody").innerHTML = html; $("#modal").hidden = false; const f = $("#modalBody input,#modalBody select"); f && f.focus(); }
 const closeModal = () => { $("#modal").hidden = true; };
@@ -102,7 +109,7 @@ const fmtTot = (tt, k) => C.CURRENCIES.filter(c => tt[c][k]).map(c => money(tt[c
 const balTotal = () => C.CURRENCIES.map(c => ({ c, v: sumBy(S.all("shops"), s => (s.balance || {})[c]) })).filter(x => x.v).map(x => money(x.v, x.c)).join(" + ") || "$0";
 const bal = s => (s.balance || {});
 const owes = s => (bal(s).USD || 0) > 0 || (bal(s).SLSH || 0) > 0;
-const seen = p => !p ? "—" : p.status === "off" ? `<span class="offtag">${t("Location off since {t}", { t: new Date(p.offSince || p.at).toTimeString().slice(0, 5) })}</span>` : esc(ago(p.at));
+const seen = p => !p ? "—" : p.status === "off" ? `<span class="offtag">${t("Location off since {t}", { t: when(p.offSince || p.at) })}</span>` : esc(ago(p.at));
 const balText = s => money(bal(s).USD, "USD") + (bal(s).SLSH ? " + " + money(bal(s).SLSH, "SLSH") : "");
 
 /* ---------- TRACKING ---------- */

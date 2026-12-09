@@ -1,6 +1,8 @@
 // MSG Route & Fleet — English / Somali (Hargeisa dialect)
 (function () {
   const SO = {
+    "today {t}": "maanta {t}",
+    "yesterday {t}": "shalay {t}",
     // change history & free-plan usage
     "Updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention. Reads are not counted here; they stay low for a team this size.": "Fiid kasta waxa la cusboonaysiiyaa marka warbixinta maalinlaha la diro ({t}). Wixii ka hooseeya 50% waa caadi; wixii ka sarreeya 80% waa in la eegaa. Akhrinta halkan laguma tiriyo; way yar tahay koox intan le'eg.",
     "Database writes today (about)": "Qoraalka xogta maanta (qiyaas)",

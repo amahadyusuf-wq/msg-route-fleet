@@ -88,14 +88,34 @@ const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "ch
 const auto = !process.env.REPORT_KIND && !process.env.REPORT_DATE && !DRY;
 const markRef = auto ? db.collection("meta").doc("reports") : null;
 const sentMark = auto ? ((await markRef.get()).data() || {}) : {};
+// late check (REPORT_MODE=update, about 23:30): resend a report only if its figures changed after it was sent
+const UPDATE = process.env.REPORT_MODE === "update" && auto;
+const figs = S => ({ visits: S.perDriver.reduce((a, x) => a + x.n, 0), cartons: S.cartons, sales: S.sale, collected: S.collected, handed: S.handed, flagged: S.flagged.length, unplanned: S.unplanned.length, waiting: S.pending.length + S.proposed.length });
+const curT = o => Object.entries(o || {}).filter(([, v]) => +v).map(([c, v]) => (c === "USD" ? "$" : c + " ") + Math.round(v * 100) / 100).join(" + ") || "0";
+function changes(a, b) {
+  const L = { visits: "shop visits", cartons: "cartons sold", sales: "sales", collected: "cash collected", handed: "cash handed in to office", flagged: "flagged visits", unplanned: "unplanned visits", waiting: "items waiting for office approval" };
+  return Object.keys(L).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map(k => typeof b[k] === "object" ? `${L[k]} ${curT(a[k])} → ${curT(b[k])}` : `${L[k]} ${a[k]} → ${b[k]}`);
+}
+const hhmm = ts => new Date(ts + 3 * 3600e3).toISOString().slice(11, 16);
 for (const p of periods) {
-  if (auto && sentMark[p.kind] === p.to) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
+  let updateNote = null;
+  if (UPDATE) {
+    if (sentMark[p.kind] !== p.to) console.log(p.kind, "not sent yet for", p.to, "- sending now");
+    else if (sentMark[p.kind + "Upd"] === p.to) { console.log(p.kind, "update already sent for", p.to); continue; }
+    else if (!sentMark[p.kind + "Figs"]) { console.log(p.kind, "no saved figures to compare - skipping"); continue; }
+    else {
+      const S = R.email({ ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: null, zones: ZONES, tz: TZ, radius: RADIUS }).stats;
+      const ch = changes(sentMark[p.kind + "Figs"], figs(S));
+      if (!ch.length) { console.log(p.kind, "no changes since", hhmm(sentMark[p.kind + "At"] || Date.now()), "- no update needed"); continue; }
+      updateNote = `Entries were added or changed after the report sent at ${hhmm(sentMark[p.kind + "At"] || Date.now())}. This replaces that report. Changes: ${ch.join("; ")}.`;
+    }
+  } else if (auto && sentMark[p.kind] === p.to) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
   if (p.kind === "daily" && wd === 5 && !process.env.REPORT_KIND && !visits.some(v => v.date === today)) { console.log("Friday with no activity - no daily report"); continue; }
-  const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now() };
+  const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now(), updateNote };
   const full = R.build({ ...data, logo: "file://" + LOGO });
   const mail = R.email({ ...data, logoCid: "logo" });
   if (to.every(e => OWNERS.includes(e))) mail.html += useHtml;   // usage figures only when the email goes to the owner alone
-  const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}`;
+  const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}${updateNote ? "_updated" : ""}`;
   const htmlFile = here(`./${base}.html`), pdfFile = here(`./${base}.pdf`);
   const banner = process.env.SAMPLE_BANNER ? `<style>.rpt .hd .rt::before{content:"${process.env.SAMPLE_BANNER}";display:inline-block;background:#e31e24;color:#fff;font:700 9px Arial;padding:1mm 3mm;border-radius:1mm;margin-bottom:1.5mm}</style>` : "";
   writeFileSync(htmlFile, `<!doctype html><html><head><meta charset="utf-8"><title>${base}</title><style>${full.css} body{margin:0}</style></head><body>${banner}${full.html}</body></html>`);
@@ -113,5 +133,5 @@ for (const p of periods) {
   await tx.sendMail({ from: `"MSG Route & Fleet" <${SMTP_USER}>`, to: toList.join(", "), ...(bcc.length ? { bcc: bcc.join(", ") } : {}), subject: mail.subject, html: mail.html,
     attachments: [{ filename: "msg.png", path: LOGO, cid: "logo" }, ...(pdf ? [{ filename: base + ".pdf", path: pdf }] : [])] });
   console.log("Sent", p.kind, "to", to.length, "recipients");
-  if (auto) await markRef.set({ [p.kind]: p.to }, { merge: true });
+  if (auto) await markRef.set({ [p.kind]: p.to, [p.kind + "Figs"]: figs(mail.stats), [p.kind + "At"]: Date.now(), ...(updateNote ? { [p.kind + "Upd"]: p.to } : {}) }, { merge: true });
 }
