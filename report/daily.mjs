@@ -100,7 +100,7 @@ const hhmm = ts => new Date(ts + 3 * 3600e3).toISOString().slice(11, 16);
 for (const p of periods) {
   let updateNote = null;
   if (UPDATE) {
-    if (sentMark[p.kind] !== p.to) console.log(p.kind, "not sent yet for", p.to, "- sending now");
+    if (sentMark[p.kind] !== p.to) { console.log(p.kind, "not sent yet for", p.to, "- late check only updates reports already sent"); continue; }
     else if (sentMark[p.kind + "Upd"] === p.to) { console.log(p.kind, "update already sent for", p.to); continue; }
     else if (!sentMark[p.kind + "Figs"]) { console.log(p.kind, "no saved figures to compare - skipping"); continue; }
     else {
@@ -109,7 +109,8 @@ for (const p of periods) {
       if (!ch.length) { console.log(p.kind, "no changes since", hhmm(sentMark[p.kind + "At"] || Date.now()), "- no update needed"); continue; }
       updateNote = `Entries were added or changed after the report sent at ${hhmm(sentMark[p.kind + "At"] || Date.now())}. This replaces that report. Changes: ${ch.join("; ")}.`;
     }
-  } else if (auto && sentMark[p.kind] === p.to) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
+  } else if (auto && sentMark[p.kind] === p.to && !(sentMark[p.kind + "At"] && +hhmm(sentMark[p.kind + "At"]).slice(0, 2) < 12 && new Date(sentMark[p.kind + "At"] + 3 * 3600e3).toISOString().slice(0, 10) === p.to)) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
+  // (a report for a day sent before noon that same day was premature, so the evening run sends it again)
   if (p.kind === "daily" && wd === 5 && !process.env.REPORT_KIND && !visits.some(v => v.date === today)) { console.log("Friday with no activity - no daily report"); continue; }
   const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now(), updateNote };
   const full = R.build({ ...data, logo: "file://" + LOGO });
