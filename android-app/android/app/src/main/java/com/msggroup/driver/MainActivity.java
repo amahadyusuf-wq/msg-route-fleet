@@ -66,6 +66,19 @@ public class MainActivity extends BridgeActivity {
             return "none";
         }
 
+        // a per-app, per-phone ID (stays the same after reinstalling; changes after a factory reset)
+        @JavascriptInterface
+        public String deviceId() {
+            return Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+        }
+
+        @JavascriptInterface
+        public String deviceModel() {
+            String make = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER, model = Build.MODEL == null ? "" : Build.MODEL;
+            if (model.toLowerCase().startsWith(make.toLowerCase())) return model;
+            return (make.isEmpty() ? "" : Character.toUpperCase(make.charAt(0)) + make.substring(1) + " ") + model;
+        }
+
         @JavascriptInterface
         public boolean gpsOn() {
             LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);

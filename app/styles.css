@@ -125,3 +125,5 @@ input.wide{width:100%;box-sizing:border-box}
 .tag{display:inline-block;font-size:11px;font-weight:600;border-radius:9px;padding:1px 7px;background:#eef;color:#335}.tag.create{background:#e6f4ea;color:#1e6b34}.tag.delete{background:#fde8e8;color:#b3261e}.tag.update{background:#fff4e0;color:#8a5300}
 .ubar-row{margin:8px 0}.ubar-row>div:first-child{display:flex;justify-content:space-between;gap:8px;font-size:13px}.ubar{height:8px;background:#eceef1;border-radius:5px;overflow:hidden;margin-top:3px}
 .ubar i{display:block;height:100%;background:#2e9d50;border-radius:5px}.ubar i.mid{background:#e8a317}.ubar i.hi{background:#e31e24}
+
+.block .btn{white-space:normal;height:auto;line-height:1.3;padding-top:10px;padding-bottom:10px}

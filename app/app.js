@@ -57,7 +57,7 @@ function setUser(p) {
   if (p.role === "driver" && !T.chosen()) T.set("so");
   if (S.mode === "demo") try { sessionStorage.setItem("msg-user", JSON.stringify(p)); } catch (e) {}
   start();
-  if (user.role === "driver") Track.start();
+  if (user.role === "driver") devCheck();
 }
 $("#loginBtn").onclick = () => { fresh = true; S.signIn($("#loginAs").value).then(setUser); };
 $("#cloudLogin").onsubmit = async e => {
@@ -201,9 +201,47 @@ const Track = (() => {
     latest: (ms = 20000) => latest && Date.now() - latest.at < ms ? latest : null };
 })();
 // back from the phone's settings: try again straight away
-document.addEventListener("visibilitychange", () => { if (!document.hidden && user && user.role === "driver" && !Track.ok()) Track.restart(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && user && user.role === "driver" && DEV.state === "ok" && !Track.ok()) Track.restart(); });
 // Covers the driver's screens until location works: no route, visits or new shops without it.
+/* ---------- PHONE CHECK (drivers): one approved phone per driver ---------- */
+const Device = (() => {
+  let nid = "", model = "", lid = "";
+  try { const n = window.MSGNative; if (n && n.deviceId) { nid = "a:" + n.deviceId(); model = n.deviceModel(); } } catch (e) {}
+  try { lid = localStorage.getItem("msg-dev") || ""; if (!lid) { lid = "w:" + Math.random().toString(36).slice(2, 12); localStorage.setItem("msg-dev", lid); } } catch (e) {}
+  if (!model) model = /Android/i.test(navigator.userAgent) ? "Android (browser)" : "Web browser";
+  return { id: nid || lid, ids: [nid, lid].filter(Boolean), model };
+})();
+let DEV = { state: "checking" }, devStarted = false;
+const mine = id => !!id && Device.ids.includes(id);
+function devCheck() {
+  if (S.mode !== "cloud" || !S.device) { DEV = { state: "ok" }; Track.start(); return; }
+  DEV = { state: "checking" };
+  S.device.watch(d => {
+    if (d === undefined) DEV = { state: "error" };
+    else if (!d) { DEV = { state: "ok" }; S.device.register(Device).catch(e => { DEV = { state: "error" }; console.warn(e); }); }
+    else if (mine(d.deviceId)) DEV = { state: "ok", rec: d };
+    else if (d.pending && mine(d.pending.deviceId)) DEV = { state: "pending", rec: d };
+    else if (d.rejected && mine(d.rejected.deviceId)) DEV = { state: "rejected", rec: d };
+    else DEV = { state: "new", rec: d };
+    if (DEV.state === "ok" && !devStarted) { devStarted = true; Track.start(); }
+    if (DEV.state !== "ok" && devStarted) { devStarted = false; Track.stop(); }
+    if (user && view) VIEWS[view]();
+  });
+}
+function devBlock() {
+  const r = DEV.rec || {}, m = esc(r.model || "—");
+  const ask = `<button class="btn primary wide" data-act="devask">${t("Ask the office to approve this phone")}</button>`;
+  const [title, msg, btns] = {
+    checking: [t("Checking this phone…"), "", ""],
+    error: [t("Could not check this phone"), t("Check the internet connection, then try again."), `<button class="btn primary wide" data-act="devretry">${t("Try again")}</button>`],
+    pending: [t("Waiting for approval"), t("Your account is registered to another phone ({m}). The office has been asked to approve this phone. This screen opens by itself once they approve.", { m }), ""],
+    rejected: [t("This phone was not approved"), t("The office did not approve this phone. Contact the office."), ask],
+    new: [t("This phone is not approved yet"), t("Your account is registered to another phone ({m}). If you have changed phone, ask the office to approve this one.", { m }), ask]
+  }[DEV.state] || ["", "", ""];
+  return `<div class="block"><div><b>${title}</b><p>${msg}</p>${btns}<p class="muted small" style="margin-top:12px">${t("This phone: {m}", { m: esc(Device.model) })}</p></div></div>`;
+}
 function offBlock() {
+  if (user && user.role === "driver" && DEV.state !== "ok") return devBlock();
   if (!user || user.role !== "driver" || Track.ok()) return "";
   const s = Track.state(), n = window.MSGNative;
   let title, msg, btns = `<button class="btn primary wide" data-act="locretry">${t("Try again")}</button>`;
@@ -288,6 +326,7 @@ function todayView() {
   const missed = routes.flatMap(r => (r.shopIds || []).filter(id => !vs.some(v => v.shopId === id)).map(id => ({ s: S.get("shops", id), d: S.get("drivers", r.driverId) }))).filter(x => x.s);
   $("#main").innerHTML = `
   <div class="page">
+    ${phoneBanner()}
     <h1>${t("Today")}, ${new Date().toLocaleDateString(T.lang === "so" ? "so-SO" : undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
     ${(() => { const n = vs.filter(v => v.unplanned).length; return n ? `<p class="note"><a href="#visits">${t("{n} unplanned visits today (shops not on the driver's route).", { n })}</a></p>` : ""; })()}
     ${S.all("shops").some(s => s.proposedBalance) ? `<p class="note"><a href="#shops">${t("{n} opening balances from drivers are waiting for confirmation.", { n: S.all("shops").filter(s => s.proposedBalance).length })}</a></p>` : ""}
@@ -401,6 +440,18 @@ function saveRoute(driverId, fn) {
 }
 
 /* ---------- TEAM ---------- */
+function phonesCard() {
+  if (!isAdminRole() || S.mode !== "cloud") return "";
+  const ds = S.all("devices"), pend = ds.filter(d => d.pending);
+  const when = ts => ts ? new Date(ts).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+  return `<div class="card"><b>${t("Driver phones")}</b><p class="muted small">${t("Each driver can work from one approved phone. A sign-in from another phone waits here for an admin to approve it.")}</p>
+    ${pend.map(d => `<div class="note"><b>${esc(d.name)}</b>: ${t("asks to use a new phone")} <b>${esc(d.pending.model)}</b> (${esc(when(d.pending.at))}). ${t("Current phone")}: ${esc(d.model || "—")}
+      <div class="btns"><button class="btn primary sm" data-act="devok" data-id="${esc(d.id)}">${t("Approve")}</button><button class="btn sm" data-act="devno" data-id="${esc(d.id)}">${t("Reject")}</button></div></div>`).join("")}
+    ${ds.length ? `<ul class="list">${ds.map(d => `<li><div><b>${esc(d.name)}</b><small>${esc(d.model || "—")} · ${t("since")} ${esc(when(d.at))}${d.approvedBy ? " · " + t("approved by {n}", { n: esc(d.approvedBy) }) : ""}</small></div></li>`).join("")}</ul>` : `<p class="muted small">${t("No driver has signed in from the app yet.")}</p>`}
+  </div>`;
+}
+const phoneBanner = () => { const n = isAdminRole() && S.mode === "cloud" ? S.all("devices").filter(d => d.pending).length : 0;
+  return n ? `<a class="note" href="#team" style="display:block;margin-bottom:10px">📱 ${t("{n} driver phone(s) waiting for approval – open Drivers & vehicles", { n })}</a>` : ""; };
 function teamView() {
   $("#main").innerHTML = `
   <div class="page">
@@ -409,6 +460,7 @@ function teamView() {
     ${S.all("drivers").map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.phone)}</td><td>${esc((S.get("vehicles", d.vehicleId) || {}).plate || "—")}</td>
       <td>${d.login ? "✓ " + esc(d.login) : "—"}</td><td>${d.active === false ? t("Inactive") : t("Active")}</td>
       <td class="row-act">${isAdminRole() ? `<button class="btn ghost sm" data-act="editdrv" data-id="${esc(d.id)}">${t("Edit")}</button>` : ""}</td></tr>`).join("")}</tbody></table>
+    ${phonesCard()}
     <div class="head"><h1>${t("Vehicles")}</h1><button class="btn primary" data-act="addveh">${t("+ Add vehicle")}</button></div>
     <table class="tbl stack"><thead><tr><th>${t("Plate")}</th><th>${t("Type")}</th><th>${t("GPS tracker ID")}</th><th></th></tr></thead><tbody>
     ${S.all("vehicles").map(v => `<tr><td><b>${esc(v.plate)}</b></td><td>${esc(v.type)}</td><td>${esc(v.trackerId || t("Not fitted"))}</td>
@@ -615,10 +667,10 @@ function settingsView() {
 /* ---------- CHANGE HISTORY (admin + management) ---------- */
 // loaded on demand, not live, so it costs only one read per entry shown
 let HIST = null, histN = 0, histQ = "", histCol = "";
-const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"]];
+const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"]];
 const HIST_FIELDS = { name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
   location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
-  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN" };
+  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", device: "Phone used", rejectedPhone: "Phone rejected" };
 function histVal(f, v) {
   if (v === "" || v == null) return "—";
   if (f === "driverId" || f === "addedBy") return (S.get("drivers", v) || {}).name || v;
@@ -812,7 +864,7 @@ async function checkIn(shopId) {
     const info = {}; missing.forEach(([k]) => { const v = (f["m_" + k] || "").trim(); if (v) info[k] = v; });
     if (Object.keys(info).length) S.upsert("shops", { id: shopId, ...info, infoBy: user.id });
     if (firstVisit && +f.prev > 0) S.upsert("shops", { id: shopId, proposedBalance: { amount: +f.prev, currency: f.currency, by: user.id, at: Date.now() } });
-    const v = { date: S.today(), time: nowTime(), driverId: user.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist, flagged: far || photoOld, unplanned,
+    const v = { date: S.today(), time: nowTime(), driverId: user.id, dev: Device.model, devId: Device.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist, flagged: far || photoOld, unplanned,
       kind: f.kind, sale, cartons, collected: +f.collected || 0, currency: f.currency, note: f.note.trim(), photo: true, photoOld };
     S.addVisit(v);
     S.savePhoto(v.id, { img: ph.img, driverId: user.id, shopId, date: v.date, at: Date.now(), takenAt: ph.takenAt });
@@ -870,6 +922,10 @@ document.addEventListener("click", async e => {
     case "staffremove": confirmBox(t("Remove this person's access to the system?"), () => S.removeUserAccess(id).then(() => toast(t("Access removed")))); break;
     case "fixloc": await Track.restart(); break;
     case "locretry": await Track.restart(); break;
+    case "devask": try { await S.device.request(Device); toast(t("Request sent to the office")); } catch (e) { toast(e.message); } break;
+    case "devretry": devCheck(); break;
+    case "devok": confirmBox(t("Approve this phone? The driver's old phone will stop working."), () => S.device.approve(id).then(() => toast(t("Phone approved")))); break;
+    case "devno": confirmBox(t("Reject this phone?"), () => S.device.reject(id).then(() => toast(t("Phone rejected")))); break;
     case "locsettings": await Track.fix(); break;
   }
 });

@@ -43,7 +43,7 @@
   }
 
   // change history: who changed shops, cash, drivers, vehicles and logins, and when
-  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name" };
+  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name" };
   const AUDIT_SKIP = ["id", "lastVisit", "locAt", "locBy", "infoBy", "lat", "lng"];
   const short = v => v == null ? "" : (typeof v === "object" ? JSON.stringify(v, Object.keys(v).sort()) : String(v)).slice(0, 120);
   function auditEntry(col, id, action, before, after, who, drivers) {
@@ -135,7 +135,7 @@
       const c = n => fs.collection(n);
       ["shops", "drivers", "vehicles"].forEach(n => listen(n, c(n)));
       if (profile.role !== "driver") {
-        if (profile.role === "admin") listen("users", c("users"));
+        if (profile.role === "admin") { listen("users", c("users")); listen("devices", c("devices")); }
         const from = new Date(Date.now() - (C.HISTORY_DAYS || 120) * 864e5).toISOString().slice(0, 10);
         listen("routes", c("routes").where("date", ">=", from));
         listen("visits", c("visits").where("date", ">=", from));
@@ -197,6 +197,23 @@
         return b.commit().then(() => v);
       },
       setPosition(p) { fs.collection("positions").doc(p.driverId).set(clean(p)).catch(() => {}); },
+      // one approved phone per driver; a different phone waits for an admin to approve it
+      device: {
+        watch(cb) { const u = auth.currentUser; if (!u) return cb(undefined); unsubs.push(fs.collection("devices").doc(u.uid).onSnapshot(d => cb(d.exists ? d.data() : null), () => cb(undefined))); },
+        register(rec) { const u = auth.currentUser; return fs.collection("devices").doc(u.uid).set({ deviceId: rec.deviceId, model: rec.model, at: Date.now(), uid: u.uid, name: (profile && profile.name) || "", driverId: (profile && profile.driverId) || "" }); },
+        request(rec) { return fs.collection("devices").doc(auth.currentUser.uid).update({ pending: { deviceId: rec.deviceId, model: rec.model, at: Date.now() } }); },
+        approve(uid) {
+          const d = (db.devices || []).find(x => x.id === uid); if (!d || !d.pending) return Promise.resolve();
+          log("devices", uid, "update", { device: d.model }, { device: d.pending.model, name: d.name });
+          return fs.collection("devices").doc(uid).update({ deviceId: d.pending.deviceId, model: d.pending.model, at: Date.now(), approvedBy: (profile && profile.name) || auth.currentUser.email,
+            pending: firebase.firestore.FieldValue.delete(), rejected: firebase.firestore.FieldValue.delete() });
+        },
+        reject(uid) {
+          const d = (db.devices || []).find(x => x.id === uid); if (!d || !d.pending) return Promise.resolve();
+          log("devices", uid, "update", { device: d.model }, { device: d.model, rejectedPhone: d.pending.model, name: d.name });
+          return fs.collection("devices").doc(uid).update({ rejected: { deviceId: d.pending.deviceId, model: d.pending.model, at: Date.now() }, pending: firebase.firestore.FieldValue.delete() });
+        }
+      },
       savePhoto(id, rec) { return fs.collection("photos").doc(id).set(clean(rec)).catch(e => console.warn("photo", e)); },
       getPhoto: id => fs.collection("photos").doc(id).get().then(d => d.exists ? d.data() : null).catch(() => null),
       setPositionStatus(driverId, f) { fs.collection("positions").doc(driverId).set({ driverId, ...f }, { merge: true }).catch(() => {}); },
