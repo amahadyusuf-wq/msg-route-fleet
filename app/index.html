@@ -54,5 +54,6 @@ if (window.MSG_CONFIG.FIREBASE) document.write('<script src="vendor/firebase/fir
 <script src="store.js"></script>
   <script src="report.js"></script>
 <script src="app.js"></script>
+<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});</script>
 </body>
 </html>

@@ -4,5 +4,9 @@
   "webDir": "www",
   "android": {
     "allowMixedContent": false
+  },
+  "server": {
+    "url": "https://msg-route-fleet.web.app",
+    "errorPath": "offline.html"
   }
 }
