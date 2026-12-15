@@ -39,6 +39,10 @@ if (!DRY) {
   const old = await db.collection("photos").where("at", "<", Date.now() - KEEP_DAYS * 864e5).limit(400).get();
   if (!old.empty) { const b = db.batch(); old.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
   console.log("Old photos removed:", old.size);
+  const TKEEP = +((cfg.match(/TRACK_KEEP_DAYS:\s*(\d+)/) || [])[1] || 120);
+  const oldT = await db.collection("tracks").where("date", "<", new Date(Date.now() - TKEEP * 864e5).toISOString().slice(0, 10)).limit(450).get();
+  if (!oldT.empty) { const b = db.batch(); oldT.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
+  console.log("Old route points removed:", oldT.size);
 }
 
 // free-plan usage, counted from the system's own records (Google's usage service needs billing, so it is not used)

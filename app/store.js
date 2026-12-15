@@ -100,6 +100,7 @@
       savePhoto(id, rec) { photos[id] = rec; return Promise.resolve(); },
       getPhoto: id => Promise.resolve(photos[id] || null),
       addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
+      trackDay: (driverId, date) => Promise.resolve((db.tracks || []).filter(x => x.driverId === driverId && x.date === date)),
       setPositionStatus(driverId, f) { const x = db.positions.find(p => p.driverId === driverId); if (x) Object.assign(x, f); else db.positions.push({ id: driverId, driverId, at: Date.now(), ...f }); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
       clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], sample: false }; changed(); },
@@ -218,6 +219,7 @@
       getPhoto: id => fs.collection("photos").doc(id).get().then(d => d.exists ? d.data() : null).catch(() => null),
       setPositionStatus(driverId, f) { fs.collection("positions").doc(driverId).set({ driverId, ...f }, { merge: true }).catch(() => {}); },
       addTrackPoint(p) { fs.collection("tracks").add(clean(p)).catch(() => {}); },
+      trackDay: (driverId, date) => fs.collection("tracks").where("driverId", "==", driverId).where("date", "==", date).get().then(q => q.docs.map(d => ({ id: d.id, ...d.data() }))),
       async importJSON(txt) {
         const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file");
         const ops = []; ["vehicles", "drivers", "shops", "routes", "visits"].forEach(col => (d[col] || []).forEach(o => ops.push([col, o])));

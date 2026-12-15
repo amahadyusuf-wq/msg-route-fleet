@@ -26,7 +26,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && (user.role === "admin" || user.role === "office");
 const ROLE = { admin: "Admin", office: "Office", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "rpshow", "rpclear", "rpplay"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -274,6 +274,7 @@ function mapView() {
     <aside class="side">
       ${isAdmin ? `<button class="btn primary wide" data-act="addmode">${addMode ? t("Click the map to place the shop…") : t("+ Add shop on map")}</button>` : ""}
       <h3>${t("Drivers")}</h3><div id="drvList"></div>
+      ${user.role !== "driver" ? '<div id="rpBox"></div>' : ""}
       <h3>${t("Legend")}</h3>
       <div class="legend"><span class="dot done"></span>${t("Visited today")}<span class="dot planned"></span>${t("Planned, not yet visited")}<span class="dot none"></span>${t("Not on today's routes")}<span class="dot drv"></span>${t("Driver position")}<span class="trail"></span>${t("Today's trail")}</div>
       <p class="muted small">${t("Drivers using the MSG Route & Fleet app are tracked continuously during work. In a browser, location is only sent while the page is open.")}</p>
@@ -285,7 +286,40 @@ function mapView() {
   map.on("click", e => { if (addMode && isAdmin) { addMode = false; shopForm({ lat: +e.latlng.lat.toFixed(6), lng: +e.latlng.lng.toFixed(6) }); mapView(); } });
   drawMapLayers();
   const pts = S.all("shops").filter(hasLoc).map(s => [s.lat, s.lng]).concat(S.all("positions").filter(p => p.lat != null).map(p => [p.lat, p.lng]));
-  if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
+  if (RP.pts && RP.pts.length) map.fitBounds(RP.pts.map(p => [p.lat, p.lng]), { padding: [30, 30], maxZoom: 16 });
+  else if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
+  rpPanel();
+}
+/* ---------- ROUTE REPLAY: a driver's route on any day, with times ---------- */
+let RP = { driverId: "", date: "", pts: null, idx: 0, play: null }, rpMarker = null;
+const hmT = ts => new Date(ts).toTimeString().slice(0, 5);
+function nearestPt(arr, ll) { let best = arr[0], bd = Infinity; arr.forEach(p => { const d = (p.lat - ll.lat) ** 2 + (p.lng - ll.lng) ** 2; if (d < bd) { bd = d; best = p; } }); return best; }
+// an invisible wide line on top of a route: tap it to see the time at that point
+const timeLine = arr => L.polyline(arr.map(p => [p.lat, p.lng]), { weight: 24, opacity: 0.01 }).on("click", e => {
+  const p = nearestPt(arr, e.latlng); L.DomEvent.stopPropagation(e);
+  L.popup().setLatLng([p.lat, p.lng]).setContent(`<b>${hmT(p.at)}</b> · ${esc((S.get("drivers", p.driverId) || {}).name || "")}`).openOn(map); });
+function rpPanel() {
+  const box = $("#rpBox"); if (!box) return;
+  const n = RP.pts ? RP.pts.length : 0;
+  box.innerHTML = `<h3>${t("Route replay")}</h3>
+    <div class="rpf"><select id="rpDrv">${S.all("drivers").map(d => `<option value="${esc(d.id)}" ${d.id === RP.driverId ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>
+      <input type="date" id="rpDate" value="${RP.date || S.today()}" max="${S.today()}">
+      <button class="btn sm primary" data-act="rpshow">${t("Show route")}</button>${RP.pts ? `<button class="btn sm" data-act="rpclear">${t("Clear")}</button>` : ""}</div>
+    ${RP.pts === undefined ? `<p class="muted small">${t("Loading…")}</p>` : RP.pts && !n ? `<p class="muted small">${t("No location was saved for this driver on this day.")}</p>` : n ? `
+      <div class="rps"><button class="btn sm" data-act="rpplay">${RP.play ? "❚❚" : "▶"}</button><input type="range" id="rpSlide" min="0" max="${n - 1}" value="${RP.idx}"><b id="rpTime">${hmT(RP.pts[RP.idx].at)}</b></div>
+      <p class="muted small">${t("{a}–{b}. Drag the slider or press ▶ to follow the route; tap the red line to see the time at any point.", { a: hmT(RP.pts[0].at), b: hmT(RP.pts[n - 1].at) })}</p>`
+      : `<p class="muted small">${t("Pick a driver and a day to see the route with times.")}</p>`}`;
+  const sl = $("#rpSlide"); if (sl) sl.oninput = e => { rpStop(); rpMove(+e.target.value); };
+}
+function rpMove(i) { RP.idx = i; const p = RP.pts[i]; if (rpMarker) rpMarker.setLatLng([p.lat, p.lng]).setTooltipContent(hmT(p.at));
+  const tm = $("#rpTime"); if (tm) tm.textContent = hmT(p.at); const sl = $("#rpSlide"); if (sl && +sl.value !== i) sl.value = i; }
+function rpStop() { if (RP.play) { clearInterval(RP.play); RP.play = null; const b = $('[data-act="rpplay"]'); if (b) b.textContent = "▶"; } }
+async function rpLoad() {
+  rpStop(); RP.driverId = $("#rpDrv").value; RP.date = $("#rpDate").value || S.today(); RP.pts = undefined; RP.idx = 0; rpPanel();
+  try { const arr = RP.date === S.today() ? S.all("tracks").filter(p => p.driverId === RP.driverId && p.date === RP.date) : await S.trackDay(RP.driverId, RP.date);
+    RP.pts = arr.filter(p => p.lat != null).sort((a, b) => a.at - b.at); } catch (e) { RP.pts = []; toast(e.message); }
+  drawMapLayers(); rpPanel();
+  if (RP.pts.length && map) map.fitBounds(RP.pts.map(p => [p.lat, p.lng]), { padding: [30, 30], maxZoom: 16 });
 }
 function drawMapLayers() {
   if (!map || !layers) return;
@@ -300,7 +334,15 @@ function drawMapLayers() {
   });
   const today = S.today(), byDriver = {};
   S.all("tracks").filter(p => p.date === today && (!mine || p.driverId === user.id)).forEach(p => (byDriver[p.driverId] = byDriver[p.driverId] || []).push(p));
-  Object.values(byDriver).forEach(arr => { arr.sort((a, b) => a.at - b.at); if (arr.length > 1) L.polyline(arr.map(p => [p.lat, p.lng]), { color: "#1f6feb", weight: 3, opacity: .6, dashArray: "6 6" }).addTo(layers); });
+  Object.values(byDriver).forEach(arr => { arr.sort((a, b) => a.at - b.at); if (arr.length > 1) { L.polyline(arr.map(p => [p.lat, p.lng]), { color: "#1f6feb", weight: 3, opacity: .6, dashArray: "6 6" }).addTo(layers); timeLine(arr).addTo(layers); } });
+  rpMarker = null;
+  if (!mine && RP.pts && RP.pts.length) {   // the route being replayed: red line, a time every 30 minutes, and a moving marker
+    const a = RP.pts; L.polyline(a.map(p => [p.lat, p.lng]), { color: "#e31e24", weight: 4, opacity: .85 }).addTo(layers); timeLine(a).addTo(layers);
+    let slot = -1; a.forEach(p => { const sl = Math.floor(p.at / 1800000); if (sl === slot) return; slot = sl;
+      L.marker([p.lat, p.lng], { interactive: false, icon: L.divIcon({ className: "rptick", html: `<span>${hmT(p.at)}</span>`, iconSize: null }) }).addTo(layers); });
+    const q = a[Math.min(RP.idx, a.length - 1)];
+    rpMarker = L.circleMarker([q.lat, q.lng], { radius: 9, color: "#fff", weight: 3, fillColor: "#1f6feb", fillOpacity: 1 }).bindTooltip(hmT(q.at), { permanent: true, direction: "top" }).addTo(layers);
+  }
   S.all("positions").filter(p => !mine || p.driverId === user.id).forEach(p => {
     const d = S.get("drivers", p.driverId); if (!d) return;
     const v = S.get("vehicles", ((S.routeFor(d.id) || {}).vehicleId) || d.vehicleId), old = Date.now() - p.at > 15 * 60000;
@@ -922,6 +964,10 @@ document.addEventListener("click", async e => {
     case "staffremove": confirmBox(t("Remove this person's access to the system?"), () => S.removeUserAccess(id).then(() => toast(t("Access removed")))); break;
     case "fixloc": await Track.restart(); break;
     case "locretry": await Track.restart(); break;
+    case "rpshow": rpLoad(); break;
+    case "rpclear": rpStop(); RP.pts = null; RP.idx = 0; drawMapLayers(); rpPanel(); break;
+    case "rpplay": if (RP.play) rpStop(); else if (RP.pts && RP.pts.length) { if (RP.idx >= RP.pts.length - 1) rpMove(0);
+      RP.play = setInterval(() => { if (!RP.pts || RP.idx >= RP.pts.length - 1) return rpStop(); rpMove(RP.idx + 1); }, 350); const b = $('[data-act="rpplay"]'); if (b) b.textContent = "❚❚"; } break;
     case "devask": try { await S.device.request(Device); toast(t("Request sent to the office")); } catch (e) { toast(e.message); } break;
     case "devretry": devCheck(); break;
     case "devok": confirmBox(t("Approve this phone? The driver's old phone will stop working."), () => S.device.approve(id).then(() => toast(t("Phone approved")))); break;

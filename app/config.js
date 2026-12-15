@@ -33,5 +33,6 @@ window.MSG_CONFIG = {
   REPORT_EMAILS: ["mismail@msggroupofcompanies.com"],   // also receive the daily, weekly and monthly reports
   REPORTS_OWNER_ONLY: true,         // testing: email reports go only to ADMIN_EMAILS until switched off
   PHOTO_MAX_PX: 720,                // visit photos are shrunk to this size (about 50 KB each)
+  TRACK_KEEP_DAYS: 120,             // saved route points older than this are removed (stays in the free tier)
   PHOTO_KEEP_DAYS: 120              // photos older than this are removed automatically to stay in the free tier
 };

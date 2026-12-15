@@ -29,6 +29,13 @@
     "Reject this phone?": "Ma diidaysaa telefoonkan?",
     "Phone rejected": "Telefoonka waa la diiday",
     "Phone used": "Telefoonka la isticmaalay",
+    // route replay
+    "Route replay": "Dib u daawasho jidka",
+    "Show route": "Muuji jidka",
+    "Clear": "Tirtir",
+    "No location was saved for this driver on this day.": "Maalintan goobta darawalkan lama kaydin.",
+    "{a}–{b}. Drag the slider or press ▶ to follow the route; tap the red line to see the time at any point.": "{a}–{b}. Jiid slider-ka ama taabo ▶ si aad u raacdo jidka; taabo xariiqda cas si aad u aragto waqtiga meel kasta.",
+    "Pick a driver and a day to see the route with times.": "Dooro darawal iyo maalin si aad u aragto jidka iyo waqtiyada.",
     // change history & free-plan usage
     "Updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention. Reads are not counted here; they stay low for a team this size.": "Fiid kasta waxa la cusboonaysiiyaa marka warbixinta maalinlaha la diro ({t}). Wixii ka hooseeya 50% waa caadi; wixii ka sarreeya 80% waa in la eegaa. Akhrinta halkan laguma tiriyo; way yar tahay koox intan le'eg.",
     "Database writes today (about)": "Qoraalka xogta maanta (qiyaas)",

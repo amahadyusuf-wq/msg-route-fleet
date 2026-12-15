@@ -67,6 +67,11 @@
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="border:1px solid #ddd;border-radius:2mm;background:#eef0f2" role="img" aria-label="Route map">${tiles}
       <polyline points="${line}" fill="none" stroke="#e31e24" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" opacity=".85"/>
       ${marks.map(s => `<circle cx="${X(s)}" cy="${Y(s)}" r="6" fill="#2e9d50" stroke="#fff" stroke-width="2"/>`).join("")}
+      ${(() => { let slot = -1, last = null, g = "";   // a time label every 30 minutes along the route
+        rt.pts.forEach(p => { const sl = Math.floor(p.at / 1800000); if (sl === slot) return; slot = sl; const x = +X(p), y = +Y(p);
+          if (last && Math.hypot(x - last[0], y - last[1]) < 40) return; last = [x, y];
+          g += `<circle cx="${x}" cy="${y}" r="2.6" fill="#b3261e"/><rect x="${(x + 5).toFixed(1)}" y="${(y - 17).toFixed(1)}" width="34" height="14" rx="3" fill="#fff" stroke="#e31e24" stroke-width="1"/><text x="${(x + 22).toFixed(1)}" y="${(y - 6.6).toFixed(1)}" font-size="9.5" font-weight="700" text-anchor="middle" fill="#b3261e">${hm(p.at, d.tz)}</text>`; });
+        return g; })()}
       ${rt.stops.map((st, i) => pin(st, st.shop ? "#2e9d50" : "#e8a317", i + 1)).join("")}
       ${pin(a, "#1f6feb", "S")}${pin(b, "#222", "E")}
       <rect x="${W - 168}" y="${H - 16}" width="168" height="16" fill="#fff" opacity=".8"/><text x="${W - 4}" y="${H - 4}" font-size="10" text-anchor="end" fill="#333">© OpenStreetMap contributors</text></svg>`;
@@ -77,7 +82,7 @@
       <h1>${esc(p.x.name)} – route</h1><p class="sub">${esc(fmtDay(R.from, { weekday: "long", day: "numeric", month: "long" }))} · tracked ${esc(p.track)}</p>
       <div class="kp"><div><small>Distance (about)</small><b>${rt.km} km</b></div><div><small>Moving</small><b>${esc(mins(rt.moving))}</b></div><div><small>Stopped</small><b>${esc(mins(rt.stopped))}</b></div><div><small>Shop visits</small><b>${vs.length}</b></div></div>
       ${routeMap(rt, vs, R.shopsById, d)}
-      <p class="muted small">Red line = route · <b style="color:#1f6feb">S</b> start · <b>E</b> end · green = shop visit · amber = stop with no visit recorded. Positions are saved every few minutes, so the line is approximate.</p>
+      <p class="muted small">Red line = route, with the time every 30 minutes · <b style="color:#1f6feb">S</b> start · <b>E</b> end · green = shop visit · amber = stop with no visit recorded. Positions are saved every few minutes, so the line is approximate.</p>
       <h2>Stops of 10 minutes or more (${rt.stops.length})</h2>
       ${rt.stops.length ? `<table class="tight"><tr><th>#</th><th>From – to</th><th class="n">Length</th><th>What</th></tr>${rt.stops.map((st, i) => `<tr><td>${i + 1}</td><td>${hm(st.from, d.tz)} – ${hm(st.to, d.tz)}</td><td class="n">${esc(mins(Math.round((st.to - st.from) / 60000)))}</td><td>${st.shop ? "Shop visit: " + esc(st.shop) : st.brk ? "Midday break" : '<span class="neg">No visit recorded</span>'}</td></tr>`).join("")}</table>` : '<p class="muted">No stops of 10 minutes or more.</p>'}
       ${footer(d)}</div>`;
