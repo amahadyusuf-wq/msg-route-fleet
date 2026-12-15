@@ -26,7 +26,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && (user.role === "admin" || user.role === "office");
 const ROLE = { admin: "Admin", office: "Office", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "rpshow", "rpclear", "rpplay"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "savepdf", "rpshow", "rpclear", "rpplay"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -619,7 +619,7 @@ function reportsView() {
   $("#main").innerHTML = `
   <div class="page">
     <div class="head"><h1>${t("Reports")}</h1>
-      <div class="actions"><button class="btn primary" data-act="printrep">${t("Download PDF / Print")}</button>${canEdit() ? `<button class="btn" data-act="addcash">${t("+ Cash received")}</button>` : ""}</div></div>
+      <div class="actions"><button class="btn primary" data-act="savepdf">${t("Download PDF")}</button><button class="btn" data-act="printrep">${t("Print")}</button>${canEdit() ? `<button class="btn" data-act="addcash">${t("+ Cash received")}</button>` : ""}</div></div>
     <div class="rbar">
       <select id="rk">${opt("daily", t("Daily"), r.kind)}${opt("weekly", t("Weekly (ends Thursday)"), r.kind)}${opt("monthly", t("Monthly"), r.kind)}${opt("custom", t("Custom dates"), r.kind)}</select>
       ${r.kind === "custom" ? `<label class="inl">${t("From")} <input type="date" id="rf" value="${r.from}"></label><label class="inl">${t("To")} <input type="date" id="rt" value="${r.to}"></label>`
@@ -645,15 +645,26 @@ function stepReport(dir) {
   else r.ref = MSGReport.addDays(r.ref, dir * (r.kind === "weekly" ? 7 : 1));
   reportsView();
 }
-function printReport() {
+// "Download PDF" saves straight to Downloads/MSG in the app; "Print" (and the website) uses the print screen
+async function printReport(save) {
   const L = reportsView.last; if (!L) return;
   let pa = $("#printArea"); if (!pa) { pa = document.createElement("div"); pa.id = "printArea"; document.body.appendChild(pa); }
   pa.innerHTML = `<style>${L.rep.css}</style>${L.rep.html}`;
   const old = document.title; document.title = L.name;
-  setTimeout(() => {
-    if (window.MSGNative && window.MSGNative.print) window.MSGNative.print(L.name); else window.print();
+  // wait for map tiles and pictures so they appear in the PDF
+  const srcs = [...pa.querySelectorAll("img")].map(i => i.src).concat([...pa.querySelectorAll("image")].map(i => i.getAttribute("href")));
+  if (srcs.length) { toast(t("Preparing the PDF…"));
+    await Promise.race([Promise.all(srcs.map(u => new Promise(r => { const im = new Image(); im.onload = im.onerror = r; im.src = u; }))), new Promise(r => setTimeout(r, 8000))]); }
+  await new Promise(r => setTimeout(r, 300));
+  const N = window.MSGNative;
+  if (save && N && N.savePdf) {
+    window.__msgPdf = (ok, msg) => { toast(ok ? t("PDF saved to {p}", { p: msg }) : t("Could not save the PDF: {e}", { e: msg })); document.title = old; };
+    toast(t("Saving PDF…")); N.savePdf(L.name);
+  } else {
+    if (save && !N) toast(t("Choose \"Save as PDF\" as the printer to download it."));
+    if (N && N.print) N.print(L.name); else window.print();
     setTimeout(() => { document.title = old; }, 1500);
-  }, 150);
+  }
 }
 function cashForm() {
   const drv = S.all("drivers").filter(x => x.active !== false), r = reportsView.st || {};
@@ -965,6 +976,7 @@ document.addEventListener("click", async e => {
     case "fixloc": await Track.restart(); break;
     case "locretry": await Track.restart(); break;
     case "rpshow": rpLoad(); break;
+    case "savepdf": printReport(true); break;
     case "rpclear": rpStop(); RP.pts = null; RP.idx = 0; drawMapLayers(); rpPanel(); break;
     case "rpplay": if (RP.play) rpStop(); else if (RP.pts && RP.pts.length) { if (RP.idx >= RP.pts.length - 1) rpMove(0);
       RP.play = setInterval(() => { if (!RP.pts || RP.idx >= RP.pts.length - 1) return rpStop(); rpMove(RP.idx + 1); }, 350); const b = $('[data-act="rpplay"]'); if (b) b.textContent = "❚❚"; } break;

@@ -1,5 +1,18 @@
 package com.msggroup.driver;
 
+import android.content.ContentValues;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Environment;
+import android.print.PdfSaver;
+import android.print.PrintAttributes;
+import android.provider.MediaStore;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.FileOutputStream;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -114,7 +127,48 @@ public class MainActivity extends BridgeActivity {
             });
         }
 
-        // lets the web app open Android's print dialog ("Save as PDF") for reports
+        // save the report straight to Downloads/MSG as a PDF and open it
+        @JavascriptInterface
+        public void savePdf(final String name) {
+            runOnUiThread(() -> {
+                final String n = ((name == null || name.isEmpty()) ? "MSG report" : name).replaceAll("[^A-Za-z0-9 _.-]", "_");
+                final File tmp = new File(getCacheDir(), n + ".pdf");
+                PrintAttributes attrs = new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setResolution(new PrintAttributes.Resolution("pdf", "pdf", 300, 300)).setMinMargins(PrintAttributes.Margins.NO_MARGINS).build();
+                PdfSaver.save(web.createPrintDocumentAdapter(n), attrs, tmp, new PdfSaver.Done() {
+                    @Override public void ok(File f) {
+                        try {
+                            Uri uri;
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                ContentValues v = new ContentValues();
+                                v.put(MediaStore.Downloads.DISPLAY_NAME, n + ".pdf");
+                                v.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                                v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MSG");
+                                uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                                try (InputStream in = new FileInputStream(f); OutputStream o = getContentResolver().openOutputStream(uri)) { copy(in, o); }
+                            } else {
+                                File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS); if (dir != null) dir.mkdirs();
+                                File dst = new File(dir, n + ".pdf");
+                                try (InputStream in = new FileInputStream(f); OutputStream o = new FileOutputStream(dst)) { copy(in, o); }
+                                uri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", dst);
+                            }
+                            done(true, "Downloads/MSG/" + n + ".pdf");
+                            try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { }
+                        } catch (Exception e) { done(false, String.valueOf(e.getMessage())); }
+                    }
+                    @Override public void fail(String error) { done(false, error); }
+                });
+            });
+        }
+
+        private void copy(InputStream in, OutputStream o) throws java.io.IOException { byte[] b = new byte[16384]; int r; while ((r = in.read(b)) > 0) o.write(b, 0, r); }
+
+        private void done(final boolean ok, final String msg) {
+            runOnUiThread(() -> web.evaluateJavascript("window.__msgPdf && window.__msgPdf(" + ok + ", " + org.json.JSONObject.quote(msg) + ")", null));
+        }
+
+        // opens Android's print screen for reports
         @JavascriptInterface
         public void print(final String name) {
             runOnUiThread(() -> {
