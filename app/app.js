@@ -57,6 +57,7 @@ function setUser(p) {
   if (p.role === "driver" && !T.chosen()) T.set("so");
   if (S.mode === "demo") try { sessionStorage.setItem("msg-user", JSON.stringify(p)); } catch (e) {}
   start();
+  checkAppUpdate();
   if (user.role === "driver") devCheck();
 }
 $("#loginBtn").onclick = () => { fresh = true; S.signIn($("#loginAs").value).then(setUser); };
@@ -203,6 +204,23 @@ const Track = (() => {
 // back from the phone's settings: try again straight away
 document.addEventListener("visibilitychange", () => { if (!document.hidden && user && user.role === "driver" && DEV.state === "ok" && !Track.ok()) Track.restart(); });
 // Covers the driver's screens until location works: no route, visits or new shops without it.
+/* ---------- IN-APP UPDATE: offer a new app file when the built-in part has changed ---------- */
+function checkAppUpdate() {
+  const N = window.MSGNative; if (!NATIVE || !N || !N.nativeLevel || $("#updBar")) return;
+  fetch("/native-level.json?t=" + Date.now(), { cache: "no-store" }).then(r => r.json()).then(j => {
+    if (!(j.level > N.nativeLevel()) || $("#updBar")) return;
+    const bar = document.createElement("div"); bar.id = "updBar"; bar.className = "updbar";
+    bar.innerHTML = `<span id="updTxt">${t("A new version of the app is available.")}</span><button class="btn sm primary" id="updBtn">${t("Update")}</button>`;
+    document.body.appendChild(bar);
+    $("#updBtn").onclick = () => { $("#updBtn").disabled = true; $("#updTxt").textContent = t("Downloading…"); N.updateApp(location.origin + "/app"); };
+    window.__msgUpd = (st, p) => { const tx = $("#updTxt"), b = $("#updBtn"); if (!tx) return;
+      if (st === "progress") tx.textContent = t("Downloading… {p}%", { p });
+      else if (st === "perm") { tx.textContent = t("Allow installing from this app (switch on), come back, then tap Update again."); b.disabled = false; }
+      else if (st === "ready") { tx.textContent = t("Tap Update on the install screen."); b.disabled = false; }
+      else { tx.textContent = t("Update failed – check the internet and try again."); b.disabled = false; console.warn(st); } };
+  }).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && user) checkAppUpdate(); });
 /* ---------- PHONE CHECK (drivers): one approved phone per driver ---------- */
 const Device = (() => {
   let nid = "", model = "", lid = "";

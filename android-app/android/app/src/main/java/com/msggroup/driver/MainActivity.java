@@ -1,5 +1,7 @@
 package com.msggroup.driver;
 
+import java.net.HttpURLConnection;
+import java.net.URL;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -37,6 +39,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends BridgeActivity {
+    // raise this number whenever the built-in (native) part changes; the app then offers its users an update
+    static final int NATIVE_LEVEL = 2;
+
     private static final int PERM_REQUEST = 7101;
 
     @Override
@@ -166,6 +171,46 @@ public class MainActivity extends BridgeActivity {
 
         private void done(final boolean ok, final String msg) {
             runOnUiThread(() -> web.evaluateJavascript("window.__msgPdf && window.__msgPdf(" + ok + ", " + org.json.JSONObject.quote(msg) + ")", null));
+        }
+
+        @JavascriptInterface
+        public int nativeLevel() { return NATIVE_LEVEL; }
+
+        // download the newest app file and open Android's install screen
+        @JavascriptInterface
+        public void updateApp(final String url) {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(() -> {
+                    try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { }
+                });
+                upd("perm", 0); return;
+            }
+            new Thread(() -> {
+                try {
+                    File f = new File(getExternalFilesDir(null), "msg-update.apk");
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setInstanceFollowRedirects(true);
+                    for (int i = 0; i < 5 && c.getResponseCode() / 100 == 3; i++) {
+                        String next = c.getHeaderField("Location"); c.disconnect();
+                        c = (HttpURLConnection) new URL(new URL(url), next).openConnection(); c.setInstanceFollowRedirects(true);
+                    }
+                    if (c.getResponseCode() != 200) throw new java.io.IOException("download failed (" + c.getResponseCode() + ")");
+                    long len = c.getContentLengthLong(), got = 0; int last = -1;
+                    try (InputStream in = c.getInputStream(); OutputStream o = new FileOutputStream(f)) {
+                        byte[] b = new byte[65536]; int r;
+                        while ((r = in.read(b)) > 0) { o.write(b, 0, r); got += r;
+                            int pct = len > 0 ? (int) (got * 100 / len) : 0; if (pct / 5 != last) { last = pct / 5; upd("progress", pct); } }
+                    }
+                    Uri uri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", f);
+                    runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)));
+                    upd("ready", 100);
+                } catch (Exception e) { upd("error: " + e.getMessage(), 0); }
+            }).start();
+        }
+
+        private void upd(final String state, final int pct) {
+            runOnUiThread(() -> web.evaluateJavascript("window.__msgUpd && window.__msgUpd(" + org.json.JSONObject.quote(state) + ", " + pct + ")", null));
         }
 
         // opens Android's print screen for reports

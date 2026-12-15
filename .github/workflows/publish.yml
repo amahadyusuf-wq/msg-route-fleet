@@ -62,6 +62,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Tell the app which built-in version is current (for the in-app update prompt)
+        run: |
+          L=$(grep -o 'NATIVE_LEVEL = [0-9]*' android-app/android/app/src/main/java/com/msggroup/driver/MainActivity.java | grep -o '[0-9]*$')
+          echo "{\"level\": ${L:-1}}" > app/native-level.json && cat app/native-level.json
       - name: Publish to msg-route-fleet.web.app and update database rules
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

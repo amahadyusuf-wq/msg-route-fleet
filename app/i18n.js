@@ -44,6 +44,14 @@
     "PDF saved to {p}": "PDF-ka waxa lagu kaydiyay {p}",
     "Could not save the PDF: {e}": "PDF-ka lama kaydin karin: {e}",
     "Choose \"Save as PDF\" as the printer to download it.": "Daabacaha ka dooro \"Save as PDF\" si aad u soo dejiso.",
+    // in-app update
+    "A new version of the app is available.": "Nooc cusub oo app-ka ah ayaa diyaar ah.",
+    "Update": "Cusboonaysii",
+    "Downloading…": "Waa la soo dejinayaa…",
+    "Downloading… {p}%": "Waa la soo dejinayaa… {p}%",
+    "Allow installing from this app (switch on), come back, then tap Update again.": "Oggolow in app-kan wax ka rakibo (shid), soo noqo, kadibna mar kale taabo Cusboonaysii.",
+    "Tap Update on the install screen.": "Shaashadda rakibaadda ka taabo Update.",
+    "Update failed – check the internet and try again.": "Cusboonaysiintu way fashilantay – hubi internetka oo isku day mar kale.",
     // change history & free-plan usage
     "Updated each evening with the daily report ({t}). Under 50% is comfortable; above 80% needs attention. Reads are not counted here; they stay low for a team this size.": "Fiid kasta waxa la cusboonaysiiyaa marka warbixinta maalinlaha la diro ({t}). Wixii ka hooseeya 50% waa caadi; wixii ka sarreeya 80% waa in la eegaa. Akhrinta halkan laguma tiriyo; way yar tahay koox intan le'eg.",
     "Database writes today (about)": "Qoraalka xogta maanta (qiyaas)",
