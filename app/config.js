@@ -16,7 +16,7 @@ window.MSG_CONFIG = {
   DRIVER_LOGIN_DOMAIN: "drivers.msg-route.app",
   HISTORY_DAYS: 120,
   TRACK_POSITION_SECONDS: 60,       // live position update interval
-  TRACK_HISTORY_SECONDS: 300,       // trail point interval (today's trail on the map)
+  TRACK_HISTORY_SECONDS: 120,       // trail point interval (route line on the map and in the report)
   APK_URL: "https://msg-route-fleet.web.app/app",   // one Android app for drivers, office and management                // how many days of visits the office dashboard loads
   // Traccar server for live tracking (Stage 3). Example: "https://track.msggroup.example"
   TRACCAR_URL: null,

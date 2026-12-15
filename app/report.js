@@ -27,6 +27,61 @@
     const at = t => Date.parse(`${day}T${t}:00+03:00`), bs = at(d.breakFrom || "12:00"), be = at(d.breakTo || "16:00"), min = 20 * 60000;
     return [[a, Math.min(b, bs)], [Math.max(a, be), b]].filter(([x, y]) => y - x > min);
   }
+
+  // ---- the route a driver took on one day: distance, moving time, stops and a map ----
+  const hav = (a, b) => { const r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lng - a.lng) * r;
+    const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); };
+  function routeStats(tr, vs, shopsById, day, d) {
+    const pts = tr.filter(p => typeof p.lat === "number" && typeof p.lng === "number");
+    if (!pts.length) return null;
+    let m = 0, moving = 0;
+    for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dist = hav(a, b), dt = (b.at - a.at) / 1000;
+      if (dt > 0 && dist / dt < 42) { m += dist; if (dist / dt > 1 && dt < 900) moving += dt; } }
+    // a stop: 10 minutes or more within about 120 m of the same place
+    const stops = []; let i = 0;
+    while (i < pts.length) { let j = i; while (j + 1 < pts.length && hav(pts[i], pts[j + 1]) < 120) j++;
+      if (pts[j].at - pts[i].at >= 10 * 60000) { const g = pts.slice(i, j + 1), lat = sum(g, p => p.lat) / g.length, lng = sum(g, p => p.lng) / g.length;
+        const near = vs.find(v => { const s = shopsById[v.shopId]; const t = Date.parse(`${v.date}T${v.time}:00+03:00`);
+          return (t >= pts[i].at - 10 * 60000 && t <= pts[j].at + 10 * 60000) || (s && s.lat && hav({ lat, lng }, s) < 150); });
+        const bs = Date.parse(`${day}T${d.breakFrom || "12:00"}:00+03:00`), be = Date.parse(`${day}T${d.breakTo || "16:00"}:00+03:00`);
+        stops.push({ lat, lng, from: pts[i].at, to: pts[j].at, shop: near ? (shopsById[near.shopId] || {}).name || "visit" : "", brk: pts[i].at >= bs && pts[j].at <= be }); i = j + 1; }
+      else i++; }
+    const dur = Math.max(0, pts[pts.length - 1].at - pts[0].at) / 1000;
+    return { pts, km: Math.round(m / 100) / 10, moving: Math.round(moving / 60), stopped: Math.round(Math.max(0, dur - moving) / 60), stops };
+  }
+  const mins = n => n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`;
+  // street map built from OpenStreetMap tiles with the route drawn on top (tiles are embedded by the report job)
+  function routeMap(rt, vs, shopsById, d) {
+    const W = 680, H = 400, pad = 40, marks = vs.map(v => shopsById[v.shopId]).filter(s => s && typeof s.lat === "number");
+    const all = rt.pts.concat(marks);
+    const wx = (lng, z) => (lng + 180) / 360 * 256 * 2 ** z, wy = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 256 * 2 ** z; };
+    const la = all.map(p => p.lat), lo = all.map(p => p.lng);
+    let z = 17; while (z > 10 && (wx(Math.max(...lo), z) - wx(Math.min(...lo), z) > W - 2 * pad || wy(Math.min(...la), z) - wy(Math.max(...la), z) > H - 2 * pad)) z--;
+    const cx = (wx(Math.max(...lo), z) + wx(Math.min(...lo), z)) / 2, cy = (wy(Math.min(...la), z) + wy(Math.max(...la), z)) / 2, x0 = cx - W / 2, y0 = cy - H / 2;
+    const X = p => (wx(p.lng, z) - x0).toFixed(1), Y = p => (wy(p.lat, z) - y0).toFixed(1);
+    let tiles = "";
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + W) / 256); tx++) for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + H) / 256); ty++)
+      tiles += `<image href="https://tile.openstreetmap.org/${z}/${tx}/${ty}.png" x="${(tx * 256 - x0).toFixed(1)}" y="${(ty * 256 - y0).toFixed(1)}" width="256" height="256"/>`;
+    const line = rt.pts.map(p => X(p) + "," + Y(p)).join(" "), a = rt.pts[0], b = rt.pts[rt.pts.length - 1];
+    const pin = (p, fill, txt) => `<circle cx="${X(p)}" cy="${Y(p)}" r="9" fill="${fill}" stroke="#fff" stroke-width="2"/><text x="${X(p)}" y="${(+Y(p) + 3.5).toFixed(1)}" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">${txt}</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="border:1px solid #ddd;border-radius:2mm;background:#eef0f2" role="img" aria-label="Route map">${tiles}
+      <polyline points="${line}" fill="none" stroke="#e31e24" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" opacity=".85"/>
+      ${marks.map(s => `<circle cx="${X(s)}" cy="${Y(s)}" r="6" fill="#2e9d50" stroke="#fff" stroke-width="2"/>`).join("")}
+      ${rt.stops.map((st, i) => pin(st, st.shop ? "#2e9d50" : "#e8a317", i + 1)).join("")}
+      ${pin(a, "#1f6feb", "S")}${pin(b, "#222", "E")}
+      <rect x="${W - 168}" y="${H - 16}" width="168" height="16" fill="#fff" opacity=".8"/><text x="${W - 4}" y="${H - 4}" font-size="10" text-anchor="end" fill="#333">© OpenStreetMap contributors</text></svg>`;
+  }
+  function routePage(d, R, p) {
+    const rt = p.route, vs = p.vs.filter(v => v.date === R.from);
+    return `<div class="pg brk">${header(d, "Route")}
+      <h1>${esc(p.x.name)} – route</h1><p class="sub">${esc(fmtDay(R.from, { weekday: "long", day: "numeric", month: "long" }))} · tracked ${esc(p.track)}</p>
+      <div class="kp"><div><small>Distance (about)</small><b>${rt.km} km</b></div><div><small>Moving</small><b>${esc(mins(rt.moving))}</b></div><div><small>Stopped</small><b>${esc(mins(rt.stopped))}</b></div><div><small>Shop visits</small><b>${vs.length}</b></div></div>
+      ${routeMap(rt, vs, R.shopsById, d)}
+      <p class="muted small">Red line = route · <b style="color:#1f6feb">S</b> start · <b>E</b> end · green = shop visit · amber = stop with no visit recorded. Positions are saved every few minutes, so the line is approximate.</p>
+      <h2>Stops of 10 minutes or more (${rt.stops.length})</h2>
+      ${rt.stops.length ? `<table class="tight"><tr><th>#</th><th>From – to</th><th class="n">Length</th><th>What</th></tr>${rt.stops.map((st, i) => `<tr><td>${i + 1}</td><td>${hm(st.from, d.tz)} – ${hm(st.to, d.tz)}</td><td class="n">${esc(mins(Math.round((st.to - st.from) / 60000)))}</td><td>${st.shop ? "Shop visit: " + esc(st.shop) : st.brk ? "Midday break" : '<span class="neg">No visit recorded</span>'}</td></tr>`).join("")}</table>` : '<p class="muted">No stops of 10 minutes or more.</p>'}
+      ${footer(d)}</div>`;
+  }
   function compute(d) {
     const { from, to } = d, shopsById = {}, drvById = {};
     (d.shops || []).forEach(s => shopsById[s.id] = s); (d.drivers || []).forEach(x => drvById[x.id] = x);
@@ -40,15 +95,15 @@
     const perDriver = drivers.map(x => {
       const vs = visits.filter(v => v.driverId === x.id), rs = routes.filter(r => r.driverId === x.id), hs = hand.filter(h => h.driverId === x.id);
       const col = byCur(vs, "collected"), handed = byCur(hs, "amount"), diff = {}; CUR.forEach(c => diff[c] = (col[c] || 0) - (handed[c] || 0));
-      let track = "", gaps = [];
+      let track = "", gaps = [], route = null;
       if (d.tracks && from === to) {
         const tr = d.tracks.filter(p => p.driverId === x.id && p.date === from).sort((a, b) => a.at - b.at);
-        if (tr.length) { track = hm(tr[0].at, d.tz) + "–" + hm(tr[tr.length - 1].at, d.tz); for (let i = 1; i < tr.length; i++) gapsOutsideBreak(tr[i - 1].at, tr[i].at, from, d).forEach(g => gaps.push(hm(g[0], d.tz) + "–" + hm(g[1], d.tz))); }
+        if (tr.length) { route = routeStats(tr, vs, shopsById, from, d); track = hm(tr[0].at, d.tz) + "–" + hm(tr[tr.length - 1].at, d.tz); for (let i = 1; i < tr.length; i++) gapsOutsideBreak(tr[i - 1].at, tr[i].at, from, d).forEach(g => gaps.push(hm(g[0], d.tz) + "–" + hm(g[1], d.tz))); }
         else track = "No tracking";
       }
       return { x, vs, hs, n: vs.length, planned: sum(rs, r => (r.shopIds || []).length), done: sum(rs, r => (r.shopIds || []).filter(id => vs.some(v => v.shopId === id && v.date === r.date)).length),
-        ctn: sum(vs, v => v.cartons), sale: byCur(vs, "sale"), col, handed, diff, track, gaps, flagged: vs.filter(v => v.flagged).length, unplanned: vs.filter(v => v.unplanned).length };
-    }).filter(p => d.driverId || p.n || p.planned || p.hs.length);
+        ctn: sum(vs, v => v.cartons), sale: byCur(vs, "sale"), col, handed, diff, track, gaps, route, flagged: vs.filter(v => v.flagged).length, unplanned: vs.filter(v => v.unplanned).length };
+    }).filter(p => d.driverId || p.n || p.planned || p.hs.length || p.route);
     // chart range: the period, or the last 7 days for short periods
     const cFrom = daysBetween(from, to).length >= 7 ? from : addDays(to, -6);
     const cv = (d.visits || []).filter(v => v.date >= cFrom && v.date <= to && (!d.driverId || v.driverId === d.driverId));
@@ -68,7 +123,9 @@
   const list3 = a => a.length <= 3 ? a.join(", ") : a.slice(0, 3).join(", ") + " and " + (a.length - 3) + " more";
   function driverNotes(R, p, d) {
     const out = [], warn = [];
-    if (!p.planned && !p.n) return { ok: true, lines: ["No route planned and no visits."] };
+    const rl = p.route ? `Tracked ${p.track}, drove about ${p.route.km} km (moving ${mins(p.route.moving)})${p.route.stops.filter(x => !x.shop && !x.brk).length ? `; ${p.route.stops.filter(x => !x.shop && !x.brk).length} stop(s) with no visit recorded` : ""}.` : "";
+    if (!p.planned && !p.n) return { ok: true, lines: [rl ? rl + " No route planned and no visits recorded." : "No route planned and no visits."] };
+    if (rl) out.push(rl);
     const missed = R.missed.filter(m => m.d && m.d.id === p.x.id).map(m => m.s.name);
     if (p.planned) out.push(`Visited ${p.done} of ${p.planned} planned shops${missed.length ? ` – not visited: ${list3([...new Set(missed)])}` : " – all planned shops visited"}.`);
     else out.push(`${p.n} visits with no planned route.`);
@@ -185,13 +242,14 @@
   function quiet(d, R) {
     const none = !R.perDriver.some(p => p.n) && !CUR.some(c => R.handed[c]);
     if (!none) return null;
+    const tracked = R.perDriver.filter(p => p.route).map(p => p.x.name);
     const nd = (d.drivers || []).filter(x => x.active !== false).length, ns = (d.shops || []).filter(s => s.status !== "pending").length, nv = (d.vehicles || []).length;
     const span = { daily: "this day", weekly: "this week", monthly: "this month" }[d.kind] || "this period";
     const head = `No activity recorded for ${span}: no shop visits, sales or cash handovers.`;
     const setup = nd <= 1 || ns < 10 || !nv;
     const body = setup ? `The system is not in daily use yet. Registered so far: ${nd} driver${nd === 1 ? "" : "s"}, ${ns} shop${ns === 1 ? "" : "s"} and ${nv} vehicle${nv === 1 ? "" : "s"}. Drivers, vehicles and shops still need to be added (onboarding) and drivers need to start using the app; activity will appear here from then on.`
       : `${nd} drivers, ${ns} shops and ${nv} vehicles are registered, but nothing was recorded. Check that drivers are signing in to the app and that routes are planned.`;
-    return { head, body, setup };
+    return { head, body: body + (tracked.length ? ` Location tracking was recorded for ${tracked.join(", ")}; see the route map in the PDF.` : ""), setup };
   }
   function build(d) {
     const R = compute(d), kind = d.kind || "custom", title = TITLE[kind] || TITLE.custom;
@@ -220,7 +278,7 @@
       <h2>Flagged and unplanned visits (${R.flagged.length + R.unplanned.filter(v => !v.flagged).length})</h2>${list([...R.flagged, ...R.unplanned.filter(v => !v.flagged)].slice(0, 40).map(v => `<tr><td>${esc(fmtDay(v.date, { weekday: "short", day: "numeric" }))} ${esc(v.time)}</td><td><b>${esc((R.shopsById[v.shopId] || {}).name || "?")}</b></td><td>${esc((R.drvById[v.driverId] || {}).name || "")}</td><td>${v.flagged ? (v.dist == null ? "location unknown" : esc(v.dist + " m from shop")) : ""}${v.photoOld ? '<span class="tag">old photo</span>' : ""}${v.unplanned ? '<span class="tag">unplanned</span>' : ""}${v.note ? `<br><span class="muted">${esc(v.note)}</span>` : ""}</td></tr>`))}
       <h2>Waiting for office action (${R.pending.length + R.proposed.length})</h2>${list([...R.pending.map(s => `<tr><td>New shop</td><td><b>${esc(s.name)}</b></td><td>added by ${esc((R.drvById[s.addedBy] || {}).name || "?")}</td></tr>`), ...R.proposed.map(s => `<tr><td>Opening balance</td><td><b>${esc(s.name)}</b> ${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))}</td><td>entered by ${esc((R.drvById[s.proposedBalance.by] || {}).name || "?")}</td></tr>`)])}
       ${footer(d)}</div>
-    ${(() => { const ds = R.perDriver.filter(p => p.n || p.planned); return ds.length ? ds.map((p, i) => driverSheet(d, R, p, true, i === ds.length - 1)).join("") : `<div class="pg brk">${header(d, title)}${legend()}${footer(d)}</div>`; })()}`;
+    ${(() => { const ds = R.perDriver.filter(p => p.n || p.planned || p.route); return ds.length ? ds.map((p, i) => driverSheet(d, R, p, true, i === ds.length - 1) + (p.route && R.from === R.to ? routePage(d, R, p) : "")).join("") : `<div class="pg brk">${header(d, title)}${legend()}${footer(d)}</div>`; })()}`;
     return { css: CSS, stats: R, html: `<div class="rpt">${main}</div>` };
   }
 

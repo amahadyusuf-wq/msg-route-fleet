@@ -96,6 +96,17 @@ function changes(a, b) {
   const L = { visits: "shop visits", cartons: "cartons sold", sales: "sales", collected: "cash collected", handed: "cash handed in to office", flagged: "flagged visits", unplanned: "unplanned visits", waiting: "items waiting for office approval" };
   return Object.keys(L).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map(k => typeof b[k] === "object" ? `${L[k]} ${curT(a[k])} → ${curT(b[k])}` : `${L[k]} ${a[k]} → ${b[k]}`);
 }
+// map tiles for the route maps: fetched once and embedded so the PDF needs no internet
+const tileCache = {};
+async function embedTiles(html) {
+  const urls = [...new Set(html.match(/https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png/g) || [])].slice(0, 300);
+  for (const u of urls) {
+    if (!tileCache[u]) try { const r = await fetch(u, { headers: { "User-Agent": "MSG-Route-Fleet-reports/1.0 (msg.route.reports@gmail.com)" } });
+      if (r.ok) tileCache[u] = "data:image/png;base64," + Buffer.from(await r.arrayBuffer()).toString("base64"); } catch (e) { console.warn("tile", u, e.message); }
+    if (tileCache[u]) html = html.split(u).join(tileCache[u]);
+  }
+  return html;
+}
 const hhmm = ts => new Date(ts + 3 * 3600e3).toISOString().slice(11, 16);
 for (const p of periods) {
   let updateNote = null;
@@ -119,6 +130,7 @@ for (const p of periods) {
   const base = `MSG_${R.TITLE[p.kind].replace(" ", "_")}_${p.from}${p.to !== p.from ? "_to_" + p.to : ""}${updateNote ? "_updated" : ""}`;
   const htmlFile = here(`./${base}.html`), pdfFile = here(`./${base}.pdf`);
   const banner = process.env.SAMPLE_BANNER ? `<style>.rpt .hd .rt::before{content:"${process.env.SAMPLE_BANNER}";display:inline-block;background:#e31e24;color:#fff;font:700 9px Arial;padding:1mm 3mm;border-radius:1mm;margin-bottom:1.5mm}</style>` : "";
+  full.html = await embedTiles(full.html);
   writeFileSync(htmlFile, `<!doctype html><html><head><meta charset="utf-8"><title>${base}</title><style>${full.css} body{margin:0}</style></head><body>${banner}${full.html}</body></html>`);
   let pdf = null;
   if (chrome) {
