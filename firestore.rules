@@ -65,6 +65,8 @@ service cloud.firestore {
     match /handovers/{id} {
       allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
       allow create, update: if isStaff();
+      // the driver can only confirm or dispute cash recorded as received from him
+      allow update: if isDriver() && resource.data.driverId == myDriver() && changed().hasOnly(['confirmed', 'confirmedAt', 'disputed', 'disputeNote']);
       allow delete: if isAdmin();
     }
     match /photos/{id} {

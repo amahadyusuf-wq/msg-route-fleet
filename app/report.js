@@ -91,8 +91,10 @@
     const { from, to } = d, shopsById = {}, drvById = {};
     (d.shops || []).forEach(s => shopsById[s.id] = s); (d.drivers || []).forEach(x => drvById[x.id] = x);
     const inP = x => x.date >= from && x.date <= to;
-    let visits = (d.visits || []).filter(inP), routes = (d.routes || []).filter(inP), hand = (d.handovers || []).filter(inP);
-    if (d.driverId) { visits = visits.filter(v => v.driverId === d.driverId); routes = routes.filter(r => r.driverId === d.driverId); hand = hand.filter(h => h.driverId === d.driverId); }
+    const allV = (d.visits || []).filter(inP);
+    let visits = allV.filter(v => !v.void), routes = (d.routes || []).filter(inP), hand = (d.handovers || []).filter(inP);
+    let fixes = allV.filter(v => v.void || (v.edits || []).length);
+    if (d.driverId) { fixes = fixes.filter(v => v.driverId === d.driverId); visits = visits.filter(v => v.driverId === d.driverId); routes = routes.filter(r => r.driverId === d.driverId); hand = hand.filter(h => h.driverId === d.driverId); }
     const planned = sum(routes, r => (r.shopIds || []).length);
     const visitedPlanned = sum(routes, r => (r.shopIds || []).filter(id => visits.some(v => v.shopId === id && v.date === r.date)).length);
     const missed = routes.flatMap(r => (r.shopIds || []).filter(id => !visits.some(v => v.shopId === id && v.date === r.date)).map(id => ({ date: r.date, s: shopsById[id] || { name: "?" }, d: drvById[r.driverId] || {} })));
@@ -118,7 +120,7 @@
     const owedAll = {}; CUR.forEach(c => owedAll[c] = sum(active, s => (s.balance || {})[c]));
     const owing = active.filter(s => CUR.some(c => +(s.balance || {})[c] > 0)).sort((a, b) => ((b.balance || {}).USD || 0) - ((a.balance || {}).USD || 0));
     const collected = byCur(visits, "collected"), handed = byCur(hand, "amount"), withDrivers = {}; CUR.forEach(c => withDrivers[c] = collected[c] - handed[c]);
-    return { from, to, visits, routes, hand, planned, visitedPlanned, missed, perDriver, trend, zones, owedAll, owing, shopsById, drvById,
+    return { from, to, visits, routes, hand, fixes, planned, visitedPlanned, missed, perDriver, trend, zones, owedAll, owing, shopsById, drvById,
       sale: byCur(visits, "sale"), collected, handed, withDrivers, cartons: sum(visits, v => v.cartons),
       flagged: visits.filter(v => v.flagged), unplanned: visits.filter(v => v.unplanned),
       pending: (d.shops || []).filter(s => s.status === "pending"), proposed: (d.shops || []).filter(s => s.proposedBalance) };
@@ -142,6 +144,11 @@
     if (other.length) warn.push(`${other.length} other flagged visit${other.length > 1 ? "s" : ""}`);
     if (old.length) warn.push(`${old.length} old photo${old.length > 1 ? "s" : ""} (taken earlier, not at the visit)`);
     if (p.gaps && p.gaps.length) warn.push(`location gaps ${p.gaps.join(", ")}`);
+    const disp = p.hs.filter(h => h.disputed), unc = p.hs.filter(h => h.confirmed === false && !h.disputed);
+    disp.forEach(h => warn.push(`disputes the cash recorded on ${h.date} (${money(h.amount, h.currency)}): "${h.disputeNote || ""}"`));
+    if (unc.length) out.push(`${unc.length} cash handover${unc.length > 1 ? "s" : ""} not yet confirmed by the driver.`);
+    const fx = (R.fixes || []).filter(v => v.driverId === p.x.id);
+    if (fx.length) warn.push(`${fx.length} visit${fx.length > 1 ? "s" : ""} corrected or cancelled by the office`);
     if (p.track === "No tracking" && p.n) warn.push("no location tracking received");
     const owe = CUR.filter(c => p.diff[c] > 0.009), over = CUR.filter(c => p.diff[c] < -0.009);
     const colT = curTxt(p.col);
@@ -281,6 +288,9 @@
         <div><h2>Shops that owe the most <span class="muted">(${R.owing.length})</span></h2>${list(R.owing.slice(0, 12).map(s => `<tr><td>${esc(s.name)}<br><span class="muted">${esc(s.zone || "")}</span></td><td class="n neg">${esc(curTxt(s.balance || {}))}</td></tr>`), "No outstanding balances.")}</div></div>
       <h2>Planned shops not visited (${R.missed.length})</h2>${list(R.missed.slice(0, 40).map(m => `<tr><td>${esc(fmtDay(m.date, { weekday: "short", day: "numeric" }))}</td><td><b>${esc(m.s.name)}</b></td><td>${esc(m.s.zone || "")}</td><td>${esc(m.d.name || "")}</td></tr>`))}
       <h2>Flagged and unplanned visits (${R.flagged.length + R.unplanned.filter(v => !v.flagged).length})</h2>${list([...R.flagged, ...R.unplanned.filter(v => !v.flagged)].slice(0, 40).map(v => `<tr><td>${esc(fmtDay(v.date, { weekday: "short", day: "numeric" }))} ${esc(v.time)}</td><td><b>${esc((R.shopsById[v.shopId] || {}).name || "?")}</b></td><td>${esc((R.drvById[v.driverId] || {}).name || "")}</td><td>${v.flagged ? (v.dist == null ? "location unknown" : esc(v.dist + " m from shop")) : ""}${v.photoOld ? '<span class="tag">old photo</span>' : ""}${v.unplanned ? '<span class="tag">unplanned</span>' : ""}${v.note ? `<br><span class="muted">${esc(v.note)}</span>` : ""}</td></tr>`))}
+      ${(R.fixes || []).length ? `<h2>Corrected or cancelled by the office (${R.fixes.length})</h2><table class="tight"><tr><th>Visit</th><th>Driver</th><th>Change</th><th>Reason · by</th></tr>${R.fixes.map(v => { const e = (v.edits || [])[(v.edits || []).length - 1] || {}, b = e.before || {};
+        return `<tr><td>${esc(fmtDay(v.date, { day: "numeric", month: "short" }))} ${esc(v.time || "")}<br><b>${esc((R.shopsById[v.shopId] || {}).name || "?")}</b></td><td>${esc((R.drvById[v.driverId] || {}).name || "")}</td>
+          <td>${v.void ? '<span class="neg">Cancelled</span>' : `Sale ${money(b.sale, v.currency)} → ${money(v.sale, v.currency)}<br>Cash ${money(b.collected, v.currency)} → ${money(v.collected, v.currency)}${(+b.cartons || 0) !== (+v.cartons || 0) ? `<br>Cartons ${b.cartons || 0} → ${v.cartons || 0}` : ""}`}</td><td>${esc(e.reason || v.reason || "")}<br><span class="muted">${esc(e.by || "")}</span></td></tr>`; }).join("")}</table>` : ""}
       <h2>Waiting for office action (${R.pending.length + R.proposed.length})</h2>${list([...R.pending.map(s => `<tr><td>New shop</td><td><b>${esc(s.name)}</b></td><td>added by ${esc((R.drvById[s.addedBy] || {}).name || "?")}</td></tr>`), ...R.proposed.map(s => `<tr><td>Opening balance</td><td><b>${esc(s.name)}</b> ${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))}</td><td>entered by ${esc((R.drvById[s.proposedBalance.by] || {}).name || "?")}</td></tr>`)])}
       ${footer(d)}</div>
     ${(() => { const ds = R.perDriver.filter(p => p.n || p.planned || p.route); return ds.length ? ds.map((p, i) => driverSheet(d, R, p, true, i === ds.length - 1) + (p.route && R.from === R.to ? routePage(d, R, p) : "")).join("") : `<div class="pg brk">${header(d, title)}${legend()}${footer(d)}</div>`; })()}`;

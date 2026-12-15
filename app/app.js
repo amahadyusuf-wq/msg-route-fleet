@@ -94,7 +94,8 @@ window.addEventListener("hashchange", () => user && go(location.hash.slice(1)));
 S.onChange(() => { if (!user) return; if (view === "map") drawMapLayers(); else if ($("#modal").hidden && !(document.activeElement && document.activeElement.matches("input"))) VIEWS[view](); });
 
 /* ---------- DATA HELPERS ---------- */
-const visitsOn = d => S.all("visits").filter(v => v.date === d);
+// cancelled visits are left out everywhere except the Visits page, which shows them crossed out
+const visitsOn = (d, all) => S.all("visits").filter(v => v.date === d && (all || !v.void));
 function shopStatus(shop, d = S.today()) {
   const planned = S.all("routes").some(r => r.date === d && (r.shopIds || []).includes(shop.id));
   const visited = visitsOn(d).some(v => v.shopId === shop.id);
@@ -601,12 +602,13 @@ function staffForm() {
 
 /* ---------- VISITS ---------- */
 function visitsView() {
-  const vs = visitsOn(date).sort((a, b) => (b.time || "").localeCompare(a.time || ""));
+  const vs = visitsOn(date, true).sort((a, b) => (b.time || "").localeCompare(a.time || ""));
   $("#main").innerHTML = `
   <div class="page">
     <div class="head"><h1>${t("Visits")}</h1><div class="actions"><input type="date" id="vDate" value="${esc(date)}"><button class="btn" data-act="csv">${t("Export CSV")}</button></div></div>
     <table class="tbl stack"><thead><tr><th>${t("Time")}</th><th>${t("Shop")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Cartons")}</th><th class="num">${t("Sale")}</th><th class="num">${t("Collected")}</th><th>${t("Distance")}</th><th>${t("Photo")}</th><th>${t("Note")}</th></tr></thead><tbody>
-    ${vs.map(v => `<tr class="${v.flagged ? "flag" : ""}"><td>${esc(v.time)}</td><td><b>${esc((S.get("shops", v.shopId) || {}).name || "?")}</b>${v.unplanned ? `<br><small class="offtag">${t("Unplanned")}</small>` : ""}</td><td>${esc((S.get("drivers", v.driverId) || {}).name || "?")}</td>
+    ${vs.map(v => `<tr class="${v.void ? "voided" : v.flagged ? "flag" : ""}"><td>${esc(v.time)}</td><td><b>${esc((S.get("shops", v.shopId) || {}).name || "?")}</b>${v.unplanned ? `<br><small class="offtag">${t("Unplanned")}</small>` : ""}${v.void ? `<br><small class="offtag">${t("Cancelled by office")}</small>` : (v.edits || []).length ? `<br><small class="offtag">${t("Corrected by office")}</small>` : ""}
+      ${isAdminRole() && !v.void ? `<br><button class="btn ghost sm" data-act="fixvisit" data-id="${esc(v.id)}">${t("Correct")}</button> <button class="btn ghost sm" data-act="voidvisit" data-id="${esc(v.id)}">${t("Cancel")}</button>` : ""}</td><td>${esc((S.get("drivers", v.driverId) || {}).name || "?")}</td>
       <td>${esc(t(KIND[v.kind] || v.kind))}</td><td class="num">${v.cartons || 0}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}</td>
       <td>${v.dist == null ? "—" : esc(v.dist + " m")}${v.flagged ? " ⚑" : ""}</td>
       <td>${v.photo ? `<button class="btn ghost sm" data-act="photo" data-id="${esc(v.id)}" data-title="${esc((S.get("shops", v.shopId) || {}).name || "")} · ${esc(v.time)}">${t("View")}</button>${v.photoOld ? `<br><small class="offtag">${t("Old photo")}</small>` : ""}` : "—"}</td><td>${esc(v.note)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">${t("No visits on this day.")}</td></tr>`}
@@ -619,8 +621,8 @@ function download(name, text, type) {
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 function exportCSV() {
-  const rows = [["date", "time", "shop", "zone", "driver", "type", "cartons", "currency", "sale", "collected", "distance_m", "flagged", "unplanned", "photo", "note"]];
-  S.all("visits").forEach(v => { const s = S.get("shops", v.shopId) || {}; rows.push([v.date, v.time, s.name, s.zone, (S.get("drivers", v.driverId) || {}).name, v.kind, v.cartons || 0, v.currency, v.sale, v.collected, v.dist, v.flagged ? "yes" : "", v.unplanned ? "yes" : "", v.photo ? (v.photoOld ? "old" : "yes") : "", v.note]); });
+  const rows = [["date", "time", "shop", "zone", "driver", "type", "cartons", "currency", "sale", "collected", "distance_m", "flagged", "unplanned", "photo", "note", "status"]];
+  S.all("visits").forEach(v => { const s = S.get("shops", v.shopId) || {}; rows.push([v.date, v.time, s.name, s.zone, (S.get("drivers", v.driverId) || {}).name, v.kind, v.cartons || 0, v.currency, v.sale, v.collected, v.dist, v.flagged ? "yes" : "", v.unplanned ? "yes" : "", v.photo ? (v.photoOld ? "old" : "yes") : "", v.note, v.void ? "cancelled" : (v.edits || []).length ? "corrected" : ""]); });
   download("msg-visits.csv", rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n"), "text/csv");
 }
 
@@ -694,7 +696,7 @@ function cashForm() {
     <label>${t("Note")}<input name="note" placeholder="${t("e.g. receipt number")}"></label>
     <div class="btns"><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    S.upsert("handovers", { date: f.date, driverId: f.driverId, amount: +f.amount, currency: f.currency, note: f.note.trim(), by: user.name, at: Date.now() });
+    S.upsert("handovers", { date: f.date, driverId: f.driverId, amount: +f.amount, currency: f.currency, note: f.note.trim(), by: user.name, at: Date.now(), confirmed: false });
     closeModal(); toast(t("Cash recorded")); VIEWS[view](); };
 }
 
@@ -738,10 +740,10 @@ function settingsView() {
 /* ---------- CHANGE HISTORY (admin + management) ---------- */
 // loaded on demand, not live, so it costs only one read per entry shown
 let HIST = null, histN = 0, histQ = "", histCol = "";
-const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"]];
+const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"], ["visits", "Visits"]];
 const HIST_FIELDS = { name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
   location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
-  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", device: "Phone used", rejectedPhone: "Phone rejected" };
+  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", sale: "Value of goods", collected: "Cash collected", cartons: "Cartons sold", kind: "Type", void: "Cancelled", reason: "Reason", device: "Phone used", rejectedPhone: "Phone rejected" };
 function histVal(f, v) {
   if (v === "" || v == null) return "—";
   if (f === "driverId" || f === "addedBy") return (S.get("drivers", v) || {}).name || v;
@@ -779,6 +781,43 @@ function historyView() {
   $("#hq").oninput = e => { histQ = e.target.value; const p = e.target.selectionStart; historyView(); const i = $("#hq"); i.focus(); i.setSelectionRange(p, p); };
   $("#hc").onchange = e => { histCol = e.target.value; historyView(); };
 }
+/* ---------- OFFICE: correct or cancel a visit ---------- */
+function fixVisitForm(v, cancel) {
+  const s = S.get("shops", v.shopId) || {};
+  modal(`<h2>${cancel ? t("Cancel visit") : t("Correct visit")}</h2><p class="muted">${esc(s.name || "")} · ${esc(v.date)} ${esc(v.time)} · ${esc((S.get("drivers", v.driverId) || {}).name || "")}</p>
+    <form id="f" class="form">
+      ${cancel ? `<p class="warnbox">${t("The visit stays on record but no longer counts in totals, reports or the shop balance.")}</p>` : `
+      <label>${t("Type")}<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${k === v.kind ? "selected" : ""}>${t(l)}</option>`).join("")}</select></label>
+      <div class="row"><label>${t("Value of goods")} (${esc(v.currency)})<input name="sale" type="number" step="any" min="0" value="${+v.sale || 0}"></label>
+      <label>${t("Cash collected")} (${esc(v.currency)})<input name="collected" type="number" step="any" min="0" value="${+v.collected || 0}"></label></div>
+      <label>${t("Cartons sold")}<input name="cartons" type="number" min="0" step="1" value="${+v.cartons || 0}"></label>`}
+      <label>${t("Reason (required)")}<input name="reason" required placeholder="${t("e.g. driver typed 1000 instead of 100")}"></label>
+      <div class="btns"><button class="btn primary" type="submit">${cancel ? t("Cancel visit") : t("Save correction")}</button><button class="btn" type="button" data-act="close">${t("Close")}</button></div>
+    </form>`);
+  $("#f").onsubmit = async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); if (!f.reason.trim()) return;
+    const upd = cancel ? { void: true, reason: f.reason.trim() } : { kind: f.kind, sale: +f.sale || 0, collected: +f.collected || 0, cartons: +f.cartons || 0, reason: f.reason.trim() };
+    try { await S.fixVisit(v.id, upd, user.name); closeModal(); toast(cancel ? t("Visit cancelled") : t("Visit corrected")); } catch (err) { toast(err.message); } };
+}
+/* ---------- DRIVER: cash handed to the office, to confirm ---------- */
+function cashCard() {
+  const hs = S.all("handovers").filter(h => h.driverId === user.id), todo = hs.filter(h => !h.confirmed && !h.disputed);
+  const tt = totals(visitsOn(S.today()).filter(v => v.driverId === user.id)), col = {}, handed = {};
+  C.CURRENCIES.forEach(c => { if (tt[c].col) col[c] = tt[c].col; });
+  hs.filter(h => h.date === S.today() && !h.disputed).forEach(h => handed[h.currency] = (handed[h.currency] || 0) + (+h.amount || 0));
+  const left = Object.keys({ ...col, ...handed }).map(c => [c, (col[c] || 0) - (handed[c] || 0)]).filter(([, a]) => Math.abs(a) > 0.009);
+  return `<div class="card"><b>${t("Cash")}</b>
+    <p class="small">${t("Cash with you from today")}: <b>${left.length ? left.map(([c, a]) => esc(money(a, c))).join(" + ") : esc(money(0, "USD"))}</b></p>
+    ${todo.map(h => `<div class="note">${t("The office recorded {a} received from you on {d}.", { a: esc(money(h.amount, h.currency)), d: esc(h.date) })}
+      <div class="btns"><button class="btn primary sm" data-act="hok" data-id="${esc(h.id)}">${t("Confirm")}</button><button class="btn sm" data-act="hno" data-id="${esc(h.id)}">${t("Not correct")}</button></div></div>`).join("")}
+  </div>`;
+}
+function disputeForm(h) {
+  modal(`<h2>${t("Cash amount not correct")}</h2><p class="muted">${t("Office recorded")} ${esc(money(h.amount, h.currency))} · ${esc(h.date)}</p>
+    <form id="f" class="form"><label>${t("What is correct? (required)")}<input name="note" required placeholder="${t("e.g. I gave $120, not $100")}"></label>
+    <div class="btns"><button class="btn primary" type="submit">${t("Send to office")}</button><button class="btn" type="button" data-act="close">${t("Close")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const n = new FormData(e.target).get("note").trim(); if (!n) return;
+    S.confirmHandover(h.id, { disputed: true, disputeNote: n, confirmedAt: Date.now() }).then(() => { closeModal(); toast(t("Sent to the office")); }).catch(err => toast(err.message)); };
+}
 function confirmBox(msg, onYes) {
   modal(`<h2>${t("Are you sure?")}</h2><p>${esc(msg)}</p><div class="btns"><span></span><button class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn danger" id="yes">${t("Yes, continue")}</button></div>`);
   $("#yes").onclick = () => { closeModal(); onYes(); };
@@ -797,6 +836,7 @@ function myRouteView() {
     ${!NATIVE ? `<p class="small"><a href="${esc(C.APK_URL)}">${t("Download the MSG Route & Fleet app (Android)")}</a></p>` : ""}
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div><div class="kpi"><small>${t("Cartons")}</small><b>${tt.cartons}</b></div></div>
+    ${S.all("handovers").some(h => h.driverId === user.id) || vs.some(x => +x.collected) ? cashCard() : ""}
     <div class="btns" style="margin:4px 0 12px"><button class="btn" data-act="findshop">${t("Find a shop")}</button><button class="btn" data-act="newshop">${t("+ New shop here")}</button></div>
     ${(() => { const mineP = S.all("shops").filter(s => s.status === "pending" && s.addedBy === user.id); return mineP.length ? `<h3>${t("New shops you added (waiting approval)")}</h3><ol class="stops">${mineP.map(s => stopItem(s, vs)).join("")}</ol><h3>${t("Today's route")}</h3>` : ""; })()}
     <ol class="stops">${ids.map(id => {
@@ -994,6 +1034,10 @@ document.addEventListener("click", async e => {
     case "fixloc": await Track.restart(); break;
     case "locretry": await Track.restart(); break;
     case "rpshow": rpLoad(); break;
+    case "fixvisit": fixVisitForm(S.get("visits", id), false); break;
+    case "voidvisit": fixVisitForm(S.get("visits", id), true); break;
+    case "hok": S.confirmHandover(id, { confirmed: true, confirmedAt: Date.now() }).then(() => toast(t("Thank you – confirmed"))); break;
+    case "hno": disputeForm(S.get("handovers", id)); break;
     case "savepdf": printReport(true); break;
     case "rpclear": rpStop(); RP.pts = null; RP.idx = 0; drawMapLayers(); rpPanel(); break;
     case "rpplay": if (RP.play) rpStop(); else if (RP.pts && RP.pts.length) { if (RP.idx >= RP.pts.length - 1) rpMove(0);

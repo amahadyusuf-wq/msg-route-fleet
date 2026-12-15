@@ -134,3 +134,5 @@ input.wide{width:100%;box-sizing:border-box}
 
 .updbar{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:3000;background:#222;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px #0004}
 .updbar span{flex:1;font-size:14px}
+
+.tbl tr.voided td{color:#999;text-decoration:line-through}.tbl tr.voided td .offtag,.tbl tr.voided td button{text-decoration:none}

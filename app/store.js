@@ -43,7 +43,7 @@
   }
 
   // change history: who changed shops, cash, drivers, vehicles and logins, and when
-  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name" };
+  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name", visits: "shopName" };
   const AUDIT_SKIP = ["id", "lastVisit", "locAt", "locBy", "infoBy", "lat", "lng"];
   const short = v => v == null ? "" : (typeof v === "object" ? JSON.stringify(v, Object.keys(v).sort()) : String(v)).slice(0, 120);
   function auditEntry(col, id, action, before, after, who, drivers) {
@@ -97,6 +97,12 @@
       usage: () => Promise.resolve(null),
       addVisit(v) { v.id = uid(); db.visits.push(v); const s = db.shops.find(x => x.id === v.shopId);
         if (s) { s.balance[v.currency] = (s.balance[v.currency] || 0) + (+v.sale || 0) - (+v.collected || 0); s.lastVisit = v.date; } changed(); return Promise.resolve(v); },
+      // office correction or cancellation of a visit: the shop balance moves by the difference
+      fixVisit(id, upd, who) { const v = db.visits.find(x => x.id === id); if (!v) return Promise.reject(new Error("Visit not found"));
+        const before = (v.void ? 0 : (+v.sale || 0) - (+v.collected || 0)), nv = { ...v, ...upd }, after = (nv.void ? 0 : (+nv.sale || 0) - (+nv.collected || 0));
+        nv.edits = [...(v.edits || []), { at: Date.now(), by: who, reason: upd.reason, before: { sale: v.sale, collected: v.collected, cartons: v.cartons, kind: v.kind } }];
+        Object.assign(v, nv); const s = db.shops.find(x => x.id === v.shopId); if (s) s.balance[v.currency] = (s.balance[v.currency] || 0) + after - before; changed(); return Promise.resolve(); },
+      confirmHandover(id, f) { const h = db.handovers.find(x => x.id === id); if (h) Object.assign(h, f); changed(); return Promise.resolve(); },
       savePhoto(id, rec) { photos[id] = rec; return Promise.resolve(); },
       getPhoto: id => Promise.resolve(photos[id] || null),
       addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
@@ -198,6 +204,20 @@
         return b.commit().then(() => v);
       },
       setPosition(p) { fs.collection("positions").doc(p.driverId).set(clean(p)).catch(() => {}); },
+      // office correction or cancellation of a visit: the shop balance moves by the difference; the old figures are kept
+      fixVisit(id, upd, who) {
+        const v = db.visits.find(x => x.id === id); if (!v) return Promise.reject(new Error("Visit not found"));
+        const before = (v.void ? 0 : (+v.sale || 0) - (+v.collected || 0)), nv = { ...v, ...upd }, after = (nv.void ? 0 : (+nv.sale || 0) - (+nv.collected || 0));
+        const shop = db.shops.find(x => x.id === v.shopId) || {};
+        log("visits", id, "update", { sale: v.sale, collected: v.collected, cartons: v.cartons, kind: v.kind, void: !!v.void }, { ...upd, shopName: shop.name || "visit" });
+        const b = fs.batch();
+        b.update(fs.collection("visits").doc(id), { ...clean(upd), edits: firebase.firestore.FieldValue.arrayUnion({ at: Date.now(), by: who, reason: upd.reason || "",
+          before: { sale: +v.sale || 0, collected: +v.collected || 0, cartons: +v.cartons || 0, kind: v.kind || "" } }) });
+        if (after !== before) b.update(fs.collection("shops").doc(v.shopId), { ["balance." + v.currency]: firebase.firestore.FieldValue.increment(after - before) });
+        return b.commit();
+      },
+      // the driver confirms (or disputes) cash the office recorded as received from him
+      confirmHandover: (id, f) => fs.collection("handovers").doc(id).update(f),
       // one approved phone per driver; a different phone waits for an admin to approve it
       device: {
         watch(cb) { const u = auth.currentUser; if (!u) return cb(undefined); unsubs.push(fs.collection("devices").doc(u.uid).onSnapshot(d => cb(d.exists ? d.data() : null), () => cb(undefined))); },
