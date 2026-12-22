@@ -80,7 +80,12 @@ const periods = kinds.map(k => ({ kind: k, ...R.period(k, today) }));
 const minFrom = periods.reduce((m, p) => p.from < m ? p.from : m, R.addDays(today, -6));
 const maxTo = periods.reduce((m, p) => p.to > m ? p.to : m, today);
 const [shops, drivers, vehicles, users, routes, visits, handovers, tracks] = await Promise.all([
-  all("shops"), all("drivers"), all("vehicles"), all("users"), range("routes", minFrom, maxTo), range("visits", minFrom, maxTo), range("handovers", minFrom, maxTo), range("tracks", today, today)]);
+  all("shops"), all("drivers"), all("vehicles"), all("users"), range("routes", minFrom, maxTo), range("visits", R.addDays(minFrom, -30), maxTo), range("handovers", minFrom, maxTo), range("tracks", today, today)]);
+// store, fuel, return visits and exchange rate (fuel looks back 60 days for each vehicle's usual km per litre)
+const safe = p => p.catch(e => { console.warn("load", e.message); return []; });
+const [items, loads, stock, vouchers, odo, revisits, rates] = await Promise.all([safe(all("items")), safe(range("loads", minFrom, maxTo)), safe(range("stock", minFrom, maxTo)),
+  safe(range("vouchers", R.addDays(minFrom, -60), maxTo)), safe(range("odo", R.addDays(minFrom, -60), maxTo)), safe(range("revisits", R.addDays(minFrom, -30), R.addDays(maxTo, 60))), safe(all("rates"))]);
+const extra = { items, loads, stock, vouchers, odo, revisits, rates, today };
 
 const OWNER_ONLY = /REPORTS_OWNER_ONLY:\s*true/.test(cfg);
 const EXTRA = [...(cfg.match(/REPORT_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());
@@ -119,7 +124,7 @@ for (const p of periods) {
     else if (sentMark[p.kind + "Upd"] === p.to) { console.log(p.kind, "update already sent for", p.to); continue; }
     else if (!sentMark[p.kind + "Figs"]) { console.log(p.kind, "no saved figures to compare - skipping"); continue; }
     else {
-      const S = R.email({ ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: null, zones: ZONES, tz: TZ, radius: RADIUS }).stats;
+      const S = R.email({ ...p, ...extra, shops, drivers, vehicles, routes, visits, handovers, tracks: null, zones: ZONES, tz: TZ, radius: RADIUS }).stats;
       const ch = changes(sentMark[p.kind + "Figs"], figs(S));
       if (!ch.length) { console.log(p.kind, "no changes since", hhmm(sentMark[p.kind + "At"] || Date.now()), "- no update needed"); continue; }
       updateNote = `Entries were added or changed after the report sent at ${hhmm(sentMark[p.kind + "At"] || Date.now())}. This replaces that report. Changes: ${ch.join("; ")}.`;
@@ -127,7 +132,7 @@ for (const p of periods) {
   } else if (auto && sentMark[p.kind] === p.to && !(sentMark[p.kind + "At"] && +hhmm(sentMark[p.kind + "At"]).slice(0, 2) < 12 && new Date(sentMark[p.kind + "At"] + 3 * 3600e3).toISOString().slice(0, 10) === p.to)) { console.log(p.kind, "already sent for", p.to, "- skipping"); continue; }
   // (a report for a day sent before noon that same day was premature, so the evening run sends it again)
   if (p.kind === "daily" && wd === 5 && !process.env.REPORT_KIND && !visits.some(v => v.date === today)) { console.log("Friday with no activity - no daily report"); continue; }
-  const data = { ...p, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now(), updateNote };
+  const data = { ...p, ...extra, shops, drivers, vehicles, routes, visits, handovers, tracks: p.kind === "daily" ? tracks : null, zones: ZONES, tz: TZ, radius: RADIUS, generatedAt: Date.now(), updateNote };
   const full = R.build({ ...data, logo: "file://" + LOGO });
   const mail = R.email({ ...data, logoCid: "logo" });
   if (to.every(e => OWNERS.includes(e))) mail.html += useHtml;   // usage figures only when the email goes to the owner alone

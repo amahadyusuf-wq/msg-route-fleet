@@ -78,7 +78,7 @@ details{border-top:1px solid var(--line);padding:6px 0}summary{cursor:pointer;fo
   .mapwrap{grid-template-columns:1fr;grid-template-rows:60vh auto;height:auto}.side{border-left:0;border-top:1px solid var(--line)}
   .top{gap:8px}.top nav{order:3;flex-basis:100%}.who{margin-left:auto}
   .stack thead{display:none}.stack tr{display:grid;padding:8px 0;border-top:1px solid var(--line)}.stack td{border:0;padding:3px 12px}
-  .stack td:empty{display:none}.num{text-align:left}.row-act{text-align:left}.row{grid-template-columns:1fr}
+  .stack td:empty{display:none}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--muted,#6b7280);font-size:12px;font-weight:400}.num{text-align:left}.row-act{text-align:left}.row{grid-template-columns:1fr}
   .bars .b{grid-template-columns:100px 1fr 70px}
 }
 .err{background:#fdecea;color:var(--red);padding:8px 10px;border-radius:8px;font-size:14px;margin:0}
@@ -136,3 +136,9 @@ input.wide{width:100%;box-sizing:border-box}
 .updbar span{flex:1;font-size:14px}
 
 .tbl tr.voided td{color:#999;text-decoration:line-through}.tbl tr.voided td .offtag,.tbl tr.voided td button{text-decoration:none}
+/* store, fuel, exchange rate, return visits */
+.qrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #eee}.qrow span{display:flex;flex-direction:column}.qrow small{color:#6b7280;font-size:12px}.qrow input{width:90px;text-align:right}
+.rate-big{font-size:22px;font-weight:700;margin:4px 0}
+.tag.requested{background:#fff4e0;color:#8a5300}.tag.approved{background:#e8f0fe;color:#1a56b8}.tag.issued{background:#fde8e8;color:#b3261e}.tag.received{background:#e6f4ea;color:#1e6b34}.tag.returned{background:#eceff1;color:#37474f}
+small.ok{color:var(--ok);display:block}
+.chk input[type=checkbox]{width:auto;margin-right:6px}

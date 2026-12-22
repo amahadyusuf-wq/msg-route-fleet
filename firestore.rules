@@ -13,8 +13,12 @@ service cloud.firestore {
         request.auth.token.email in ['amahad.yusuf@gmail.com']          // keep in sync with ADMIN_EMAILS in app/config.js
         || (hasProfile() && profile().role == 'admin'));
     }
-    function isStaff() { return isAdmin() || (signedIn() && hasProfile() && profile().role == 'office'); }
-    function canView() { return isStaff() || (signedIn() && hasProfile() && profile().role == 'viewer'); }   // viewer = management, read only
+    // office and manager run the day: routes, loads, fuel vouchers; manager also sees the change history
+    function isStaff() { return isAdmin() || (signedIn() && hasProfile() && profile().role in ['office', 'manager']); }
+    function isStore() { return signedIn() && hasProfile() && profile().role == 'store'; }
+    function canView() { return isStaff() || (signedIn() && hasProfile() && profile().role == 'viewer'); }
+    function own() { return signedIn() && resource.data.driverId == myDriver(); }
+    function ownNew() { return isDriver() && request.resource.data.driverId == myDriver(); }   // viewer = management, read only
     function isDriver() { return signedIn() && hasProfile() && profile().role == 'driver'; }
     function wasEmpty(k) { return !(k in changed()) || resource.data.get(k, '') == ''; }
     function myDriver() { return hasProfile() ? profile().driverId : ''; }
@@ -34,6 +38,8 @@ service cloud.firestore {
         || (isDriver() && changed().hasOnly(['lat', 'lng', 'locBy', 'locAt']) && resource.data.get('lat', null) == null)
         // missing contact details: driver may fill empty fields only, never overwrite
         || (isDriver() && changed().hasOnly(['owner', 'phone', 'notes', 'infoBy']) && wasEmpty('owner') && wasEmpty('phone') && wasEmpty('notes'))
+        // when the owner is usually there (set by the driver at a no-sale visit)
+        || (isDriver() && changed().hasOnly(['avail', 'availBy']))
         // money owed from before: only proposed; the office confirms
         || (isDriver() && changed().hasOnly(['proposedBalance']) && request.resource.data.proposedBalance.by == myDriver());
       allow delete: if isAdmin();
@@ -46,7 +52,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
     match /visits/{id} {
-      allow read: if canView() || (signedIn() && resource.data.driverId == myDriver());
+      // the storekeeper reads visits to see what each driver sold from his load
+      allow read: if canView() || isStore() || (signedIn() && resource.data.driverId == myDriver());
       allow create: if isStaff() || (signedIn() && request.resource.data.driverId == myDriver());
       allow update, delete: if isAdmin();
     }
@@ -86,10 +93,57 @@ service cloud.firestore {
     // change history: each person records their own changes; nobody can edit or delete an entry
     match /audit/{id} {
       allow read: if canView();
-      allow create: if (isStaff() || isDriver()) && request.resource.data.uid == request.auth.uid;
+      allow create: if (isStaff() || isDriver() || isStore()) && request.resource.data.uid == request.auth.uid;
     }
     // free-plan usage figures, written by the evening report job
     match /meta/usage { allow read: if isAdmin(); }
+    // store items: fixed prices set by the office; stock on hand moves with each store movement
+    match /items/{id} {
+      allow read: if signedIn();
+      allow create, update: if isStaff();
+      allow update: if isStore() && changed().hasOnly(['stock']);
+      allow delete: if isAdmin();
+    }
+    // store movements: stock in and stock counts (storekeeper, or office/admin as an override)
+    match /stock/{id} {
+      allow read: if canView() || isStore();
+      allow create: if (isStaff() || isStore()) && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    // morning loads: requested by the driver or office, approved by office/manager, issued and taken back by the storekeeper
+    match /loads/{id} {
+      allow read: if canView() || isStore() || own();
+      allow create: if isStaff() || (ownNew() && request.resource.data.status == 'requested');
+      allow update: if isStaff()
+        || (isStore() && changed().hasOnly(['status', 'issued', 'issuedBy', 'issuedAt', 'issueOverride', 'returned', 'returnedBy', 'returnedAt', 'returnOverride', 'label']))
+        || (isDriver() && own() && changed().hasOnly(['status', 'receivedAt', 'returnSent', 'returnSentAt']));
+      allow delete: if isAdmin();
+    }
+    // fuel vouchers: issued by office/manager; the driver confirms the fill-up
+    match /vouchers/{id} {
+      allow read: if canView() || own();
+      allow create: if isStaff();
+      allow update: if isStaff() || (isDriver() && own() && changed().hasOnly(['status', 'filled']));
+      allow delete: if isAdmin();
+    }
+    // odometer readings (start and end of day, fill-ups)
+    match /odo/{id} {
+      allow read: if canView() || own();
+      allow create: if isStaff() || ownNew();
+      allow update, delete: if isAdmin();
+    }
+    // return visits booked by drivers
+    match /revisits/{id} {
+      allow read: if canView() || own();
+      allow create: if isStaff() || ownNew();
+      allow update: if isStaff() || (isDriver() && own() && changed().hasOnly(['status', 'doneAt', 'doneVisit']));
+      allow delete: if isAdmin();
+    }
+    // exchange rate (1 USD = ? SLSH): set by hand by office or admin; old rates are kept
+    match /rates/{id} {
+      allow read: if signedIn();
+      allow create: if isStaff();
+    }
     match /positions/{driverId} {
       allow read: if canView() || (signedIn() && driverId == myDriver());
       allow write: if isAdmin() || (signedIn() && driverId == myDriver());

@@ -24,8 +24,8 @@ const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && windo
 const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collection: "Payment collection only", order: "New order taken", "no-sale": "Visited, no sale" };
 
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
-const canEdit = () => !!user && (user.role === "admin" || user.role === "office");
-const ROLE = { admin: "Admin", office: "Office", viewer: "Viewer (management)" };
+const canEdit = () => !!user && ["admin", "office", "manager"].includes(user.role);
+const ROLE = { admin: "Admin", manager: "Manager", office: "Office", store: "Storekeeper", viewer: "Viewer (management)" };
 const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "savepdf", "rpshow", "rpclear", "rpplay"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
@@ -52,7 +52,7 @@ function showLogin(err) {
   const el = $("#loginErr"); el.hidden = !err; el.textContent = err || "";
 }
 function setUser(p) {
-  user = p.role === "driver" ? { role: "driver", id: p.driverId, name: p.name || t("Driver") } : { role: ["office", "viewer"].includes(p.role) ? p.role : "admin", name: p.name || t("Office admin") };
+  user = p.role === "driver" ? { role: "driver", id: p.driverId, name: p.name || t("Driver") } : { role: ["office", "viewer", "manager", "store"].includes(p.role) ? p.role : "admin", name: p.name || t("Office admin") };
   document.body.classList.toggle("ro", user.role === "viewer");
   if (p.role === "driver" && !T.chosen()) T.set("so");
   if (S.mode === "demo") try { sessionStorage.setItem("msg-user", JSON.stringify(p)); } catch (e) {}
@@ -70,9 +70,11 @@ $("#cloudLogin").onsubmit = async e => {
 $("#logout").onclick = async () => { try { sessionStorage.removeItem("msg-user"); } catch (e) {} Track.stop(); await S.signOut(); showLogin(); };
 
 const NAV = {
-  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"]],
-  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"]],
-  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"]],
+  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"]],
+  manager: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"]],
+  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"]],
+  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"]],
+  store: [["store", "Store"]],
   driver: [["myroute", "My route"], ["map", "Map"]]
 };
 function start() {
@@ -393,6 +395,8 @@ function todayView() {
     ${S.all("shops").some(s => s.proposedBalance) ? `<p class="note"><a href="#shops">${t("{n} opening balances from drivers are waiting for confirmation.", { n: S.all("shops").filter(s => s.proposedBalance).length })}</a></p>` : ""}
     ${S.all("shops").some(s => s.status === "pending") ? `<p class="note"><a href="#shops">${t("{n} new shops added by drivers are waiting for approval.", { n: S.all("shops").filter(s => s.status === "pending").length })}</a></p>` : ""}
     ${S.isSample() ? `<p class="note">${t("Showing sample data. Replace it in Settings when you're ready to load MSG's real shops.")}</p>` : ""}
+    ${(() => { const n = S.all("loads").filter(l => l.status === "requested").length; return n ? `<p class="note"><a href="#store">${t("{n} load request(s) from drivers waiting for approval.", { n })}</a></p>` : ""; })()}
+    ${(() => { const lw = S.all("items").filter(i => i.active !== false && i.low != null && i.low !== "" && (+i.stock || 0) <= +i.low); return lw.length ? `<p class="note"><a href="#store">${t("Low in the store: {l}", { l: esc(lw.map(i => i.name).join(", ")) })}</a></p>` : ""; })()}
     <div class="kpis">
       <div class="kpi"><small>${t("Shop visits")}</small><b>${done}<span>/${planned}</span></b><div class="bar"><i style="width:${planned ? Math.round(done / planned * 100) : 0}%"></i></div></div>
       <div class="kpi"><small>${t("Sales today")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div>
@@ -400,6 +404,7 @@ function todayView() {
       <div class="kpi"><small>${t("Cartons sold")}</small><b>${tt.cartons}</b></div>
       <div class="kpi"><small>${t("Owed by all shops")}</small><b>${esc(balTotal())}</b></div>
     </div>
+    <div class="two">${rateCard()}${revisitCard() || "<div></div>"}</div>
     <h2>${t("Drivers")}</h2>
     <table class="tbl stack"><thead><tr><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th>${t("Progress")}</th><th class="num">${t("Sales")}</th><th class="num">${t("Collected")}</th><th>${t("Last seen")}</th></tr></thead><tbody>
     ${S.all("drivers").map(d => {
@@ -456,7 +461,9 @@ function shopForm(s = {}) {
     <p class="muted small">${t("Tip: use \"Add on map\" to place the pin by clicking, or stand at the shop and press \"Use my location\".")} ${t("If left empty, the driver's first visit sets the location.")}</p>
     ${s.locBy ? `<p class="small">${t("Location saved by {d} on {t}. To reset it, clear Latitude and Longitude and save; the driver's next visit saves it again.", { d: esc((S.get("drivers", s.locBy) || {}).name || "?"), t: new Date(s.locAt || 0).toLocaleDateString() })}</p>` : ""}
     <button type="button" class="btn ghost sm" data-act="here">${t("Use my location")}</button>
-    <div class="row"><label>${t("Already owed USD (opening balance)")}<input name="bUSD" type="number" step="any" value="${esc(bal(s).USD ?? 0)}"></label><label>${t("Already owed SLSH (opening balance)")}<input name="bSLSH" type="number" step="any" value="${esc(bal(s).SLSH ?? 0)}"></label></div>
+    <div class="row"><label>${t("Owed (USD)")}<input name="bUSD" type="number" step="any" value="${esc(bal(s).USD ?? 0)}"></label><label>${t("Add an amount owed in SLSH")}<input name="bSLSH" type="number" step="any" value="${esc(bal(s).SLSH || 0)}"></label></div>
+    <p class="muted small">${t("Balances are kept in USD. A shilling amount is converted at today's rate when you save.")}</p>
+    <label>${t("Owner usually available")}<select name="avail">${Object.entries(AVAIL).map(([k, l]) => `<option value="${k}" ${k === (s.avail || "") ? "selected" : ""}>${t(l)}</option>`).join("")}</select></label>
     <label>${t("Notes")}<input name="notes" value="${esc(s.notes)}"></label>
     <div class="btns">${!isNew && isAdminRole() ? `<button type="button" class="btn danger" data-act="delshop" data-id="${esc(s.id)}">${t("Delete")}</button>` : ""}<span></span>
       <button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${s.status === "pending" ? t("Approve") : t("Save")}</button></div>
@@ -464,7 +471,10 @@ function shopForm(s = {}) {
   $("#f").onsubmit = e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
     const num = v => v === "" || v == null ? null : +v;
-    S.upsert("shops", { id: s.id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), zone: f.zone, lat: num(f.lat), lng: num(f.lng), notes: f.notes, balance: { USD: +f.bUSD || 0, SLSH: +f.bSLSH || 0 }, lastVisit: s.lastVisit, status: "active", addedBy: s.addedBy || null });
+    const sl = +f.bSLSH || 0, r = curRate(); if (sl && !r) return toast(t("No exchange rate set. Set it on the Today page first."));
+    S.upsert("shops", { id: s.id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), zone: f.zone, lat: num(f.lat), lng: num(f.lng), notes: f.notes, avail: f.avail || "",
+      balance: { USD: Math.round(((+f.bUSD || 0) + (sl ? usd(sl, "SLSH", r.rate) : 0)) * 100) / 100, SLSH: 0 }, lastVisit: s.lastVisit, status: "active", addedBy: s.addedBy || null });
+    if (sl) toast(t("Shilling balance converted: {n}", { n: convNote(sl, r.rate) }));
     closeModal(); toast(t("Shop saved")); VIEWS[view]();
   };
 }
@@ -476,6 +486,7 @@ function routesView() {
   <div class="page">
     <div class="head"><h1>${t("Daily routes")}</h1><div class="actions"><input type="date" id="rDate" value="${esc(date)}"><button class="btn" data-act="copyroutes">${t("Copy from previous day")}</button></div></div>
     <p class="muted">${t("Assign each driver a vehicle and the shops to visit. Tick a whole zone at once, or single shops.")}</p>
+    ${revisitPlanCard()}
     <div class="cards">${drivers.map(d => {
       const r = S.routeFor(d.id, date) || { shopIds: [], vehicleId: d.vehicleId }, ids = r.shopIds || [];
       return `<div class="card"><div class="card-h"><b>${esc(d.name)}</b>
@@ -574,7 +585,7 @@ function staffView() {
   $("#main").innerHTML = `
   <div class="page narrow">
     <div class="head"><h1>${t("Office team")}</h1>${cloud ? `<button class="btn primary" data-act="addstaff">${t("+ Add person")}</button>` : ""}</div>
-    <p class="muted">${t("Admin: full control, including drivers' logins and deleting. Office: plans routes, manages shops and follows the dashboard, but cannot manage logins or delete.")} ${t("Viewer (management): sees the map, dashboard, visits and reports, but cannot change anything.")}</p>
+    <p class="muted">${t("Admin: full control, including drivers' logins and deleting. Office: plans routes, manages shops and follows the dashboard, but cannot manage logins or delete.")} ${t("Viewer (management): sees the map, dashboard, visits and reports, but cannot change anything.")} ${t("Manager: like Office (plans routes, approves loads, issues fuel vouchers) and also sees the change history. Storekeeper: sees only the Store; issues and takes back goods.")}</p>
     ${!cloud ? `<p class="note">${t("Available in cloud mode.")}</p>` : `
     <table class="tbl stack"><thead><tr><th>${t("Name")}</th><th>${t("Email")}</th><th>${t("Role")}</th><th>${t("Daily report email")}</th><th></th></tr></thead><tbody>
     <tr><td><b>${esc((C.ADMIN_EMAILS || [])[0] || "")}</b></td><td>${esc((C.ADMIN_EMAILS || [])[0] || "")}</td><td>${t("Admin")} (${t("owner")})</td><td>✓</td><td></td></tr>
@@ -590,7 +601,7 @@ function staffForm() {
     <label>${t("Full name")}<input name="name" required></label>
     <label>${t("Email")}<input name="email" type="email" required autocomplete="off"></label>
     <label>${t("Password (min 8)")}<input name="pw" minlength="8" required autocomplete="new-password"></label>
-    <label>${t("Role")}<select name="role">${["office", "admin", "viewer"].map(r => `<option value="${r}">${t(ROLE[r])}</option>`).join("")}</select></label>
+    <label>${t("Role")}<select name="role">${["office", "manager", "store", "admin", "viewer"].map(r => `<option value="${r}">${t(ROLE[r])}</option>`).join("")}</select></label>
     <p class="muted small">${t("Give the person the email and password. They sign in at the same address.")}</p>
     <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
   $("#f").onsubmit = async e => {
@@ -609,7 +620,7 @@ function visitsView() {
     <table class="tbl stack"><thead><tr><th>${t("Time")}</th><th>${t("Shop")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Cartons")}</th><th class="num">${t("Sale")}</th><th class="num">${t("Collected")}</th><th>${t("Distance")}</th><th>${t("Photo")}</th><th>${t("Note")}</th></tr></thead><tbody>
     ${vs.map(v => `<tr class="${v.void ? "voided" : v.flagged ? "flag" : ""}"><td>${esc(v.time)}</td><td><b>${esc((S.get("shops", v.shopId) || {}).name || "?")}</b>${v.unplanned ? `<br><small class="offtag">${t("Unplanned")}</small>` : ""}${v.void ? `<br><small class="offtag">${t("Cancelled by office")}</small>` : (v.edits || []).length ? `<br><small class="offtag">${t("Corrected by office")}</small>` : ""}
       ${isAdminRole() && !v.void ? `<br><button class="btn ghost sm" data-act="fixvisit" data-id="${esc(v.id)}">${t("Correct")}</button> <button class="btn ghost sm" data-act="voidvisit" data-id="${esc(v.id)}">${t("Cancel")}</button>` : ""}</td><td>${esc((S.get("drivers", v.driverId) || {}).name || "?")}</td>
-      <td>${esc(t(KIND[v.kind] || v.kind))}</td><td class="num">${v.cartons || 0}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}</td>
+      <td>${esc(t(KIND[v.kind] || v.kind))}${v.reason ? `<br><small>${esc(t(REASON[v.reason] || v.reason))}</small>` : ""}${v.ownerAway ? `<br><small class="offtag">${t("Received by {n}", { n: esc(v.receivedBy) })}</small>` : ""}${(v.lines || []).length ? `<br><small>${esc(v.lines.map(x => x.qty + " × " + x.name).join(", "))}</small>` : ""}</td><td class="num">${v.cartons || 0}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}${v.cashCur === "SLSH" ? `<br><small>${esc(convNote(v.cashAmt, v.rate))}</small>` : ""}</td>
       <td>${v.dist == null ? "—" : esc(v.dist + " m")}${v.flagged ? " ⚑" : ""}</td>
       <td>${v.photo ? `<button class="btn ghost sm" data-act="photo" data-id="${esc(v.id)}" data-title="${esc((S.get("shops", v.shopId) || {}).name || "")} · ${esc(v.time)}">${t("View")}</button>${v.photoOld ? `<br><small class="offtag">${t("Old photo")}</small>` : ""}` : "—"}</td><td>${esc(v.note)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">${t("No visits on this day.")}</td></tr>`}
     </tbody></table>
@@ -631,7 +642,7 @@ function reportsView() {
   const r = reportsView.st || (reportsView.st = { kind: "daily", ref: S.today(), from: S.today(), to: S.today(), driver: "" });
   const p = r.kind === "custom" ? { from: r.from <= r.to ? r.from : r.to, to: r.from <= r.to ? r.to : r.from } : MSGReport.period(r.kind, r.ref);
   const d = { kind: r.kind, from: p.from, to: p.to, driverId: r.driver || null, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"),
-    visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now() };
+    visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"), items: S.all("items"), loads: S.all("loads"), stock: S.all("stock"), vouchers: S.all("vouchers"), odo: S.all("odo"), revisits: S.all("revisits"), rates: S.all("rates"), today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now() };
   const rep = MSGReport.build(d);
   reportsView.last = { rep, name: `MSG ${r.driver ? "Driver sheet " + ((S.get("drivers", r.driver) || {}).name || "") : MSGReport.TITLE[r.kind]} ${p.from}${p.to !== p.from ? " to " + p.to : ""}` };
   const hs = S.all("handovers").filter(h => h.date >= p.from && h.date <= p.to && (!r.driver || h.driverId === r.driver)).sort((a, b) => (b.date + b.at) > (a.date + a.at) ? 1 : -1);
@@ -650,7 +661,7 @@ function reportsView() {
     <div class="card"><b>${t("Cash received from drivers")} <span class="count">${hs.length}</span></b>
       <p class="muted small">${t("Record the cash each driver hands in at the office. The report compares it with the cash collected from shops.")}</p>
       <table class="tbl"><thead><tr><th>${t("Date")}</th><th>${t("Driver")}</th><th class="num">${t("Amount")}</th><th>${t("Note")}</th><th>${t("Received by")}</th><th></th></tr></thead><tbody>
-      ${hs.map(h => `<tr><td>${esc(h.date)}</td><td>${esc((S.get("drivers", h.driverId) || {}).name || "?")}</td><td class="num">${esc(money(h.amount, h.currency))}</td><td>${esc(h.note || "")}</td><td>${esc(h.by || "")}</td>
+      ${hs.map(h => `<tr><td>${esc(h.date)}</td><td>${esc((S.get("drivers", h.driverId) || {}).name || "?")}</td><td class="num">${esc(money(h.amount, h.currency))}${h.cashCur === "SLSH" ? `<br><small>${esc(convNote(h.cashAmt, h.rate))}</small>` : ""}</td><td>${esc(h.note || "")}</td><td>${esc(h.by || "")}</td>
         <td class="row-act">${isAdminRole() ? `<button class="btn ghost sm" data-act="delcash" data-id="${esc(h.id)}">${t("Delete")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("Nothing recorded for this period.")}</td></tr>`}</tbody></table></div>
   </div>`;
   const re = () => reportsView();
@@ -695,8 +706,15 @@ function cashForm() {
     <label>${t("Amount received")}<input name="amount" type="number" step="any" min="0.01" required inputmode="decimal"></label>
     <label>${t("Note")}<input name="note" placeholder="${t("e.g. receipt number")}"></label>
     <div class="btns"><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
-  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    S.upsert("handovers", { date: f.date, driverId: f.driverId, amount: +f.amount, currency: f.currency, note: f.note.trim(), by: user.name, at: Date.now(), confirmed: false });
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), amt = +f.amount;
+    let extra = {}, amount = amt;
+    if (f.currency === "SLSH") {
+      // use the rate the driver's shilling collections were recorded with that day, so the two match
+      const used = visitsOn(f.date).filter(v => v.driverId === f.driverId && v.cashCur === "SLSH").map(v => v.rate).pop(), r = used || (curRate() || {}).rate;
+      if (!r) return toast(t("No exchange rate set. Set it on the Today page first."));
+      amount = usd(amt, "SLSH", r); extra = { cashCur: "SLSH", cashAmt: amt, rate: r };
+    }
+    S.upsert("handovers", { date: f.date, driverId: f.driverId, amount, currency: "USD", ...extra, note: f.note.trim(), by: user.name, at: Date.now(), confirmed: false });
     closeModal(); toast(t("Cash recorded")); VIEWS[view](); };
 }
 
@@ -740,10 +758,12 @@ function settingsView() {
 /* ---------- CHANGE HISTORY (admin + management) ---------- */
 // loaded on demand, not live, so it costs only one read per entry shown
 let HIST = null, histN = 0, histQ = "", histCol = "";
-const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"], ["visits", "Visits"]];
+const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"], ["visits", "Visits"], ["items", "Items"], ["stock", "Store movements"], ["loads", "Loads"], ["vouchers", "Fuel vouchers"], ["rates", "Exchange rate"]];
 const HIST_FIELDS = { name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
   location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
-  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", sale: "Value of goods", collected: "Cash collected", cartons: "Cartons sold", kind: "Type", void: "Cancelled", reason: "Reason", device: "Phone used", rejectedPhone: "Phone rejected" };
+  active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", sale: "Value of goods", collected: "Cash collected", cartons: "Cartons sold", kind: "Type", void: "Cancelled", reason: "Reason", device: "Phone used", rejectedPhone: "Phone rejected",
+  price: "Price", unit: "Unit", low: "Low level", per: "Pieces per unit", rate: "Rate", litres: "Litres", station: "Station", no: "Number", requested: "Requested", approved: "Approved", issued: "Issued", returned: "Returned",
+  approvedBy: "Approved by", issuedBy: "Issued by", returnedBy: "Returned to", by: "By", lines: "Items", counted: "Counted", before: "Before", filled: "Filled", receivedAt: "Received", override: "Office override" };
 function histVal(f, v) {
   if (v === "" || v == null) return "—";
   if (f === "driverId" || f === "addedBy") return (S.get("drivers", v) || {}).name || v;
@@ -802,12 +822,12 @@ function fixVisitForm(v, cancel) {
 function cashCard() {
   const hs = S.all("handovers").filter(h => h.driverId === user.id), todo = hs.filter(h => !h.confirmed && !h.disputed);
   const tt = totals(visitsOn(S.today()).filter(v => v.driverId === user.id)), col = {}, handed = {};
-  C.CURRENCIES.forEach(c => { if (tt[c].col) col[c] = tt[c].col; });
-  hs.filter(h => h.date === S.today() && !h.disputed).forEach(h => handed[h.currency] = (handed[h.currency] || 0) + (+h.amount || 0));
+  visitsOn(S.today()).filter(v => v.driverId === user.id).forEach(v => { const c = v.cashCur || v.currency || "USD", a = v.cashCur ? +v.cashAmt : +v.collected; if (a) col[c] = (col[c] || 0) + a; });
+  hs.filter(h => h.date === S.today() && !h.disputed).forEach(h => { const c = h.cashCur || h.currency; handed[c] = (handed[c] || 0) + (+(h.cashCur ? h.cashAmt : h.amount) || 0); });
   const left = Object.keys({ ...col, ...handed }).map(c => [c, (col[c] || 0) - (handed[c] || 0)]).filter(([, a]) => Math.abs(a) > 0.009);
   return `<div class="card"><b>${t("Cash")}</b>
     <p class="small">${t("Cash with you from today")}: <b>${left.length ? left.map(([c, a]) => esc(money(a, c))).join(" + ") : esc(money(0, "USD"))}</b></p>
-    ${todo.map(h => `<div class="note">${t("The office recorded {a} received from you on {d}.", { a: esc(money(h.amount, h.currency)), d: esc(h.date) })}
+    ${todo.map(h => `<div class="note">${t("The office recorded {a} received from you on {d}.", { a: esc(h.cashCur ? money(h.cashAmt, h.cashCur) : money(h.amount, h.currency)), d: esc(h.date) })}
       <div class="btns"><button class="btn primary sm" data-act="hok" data-id="${esc(h.id)}">${t("Confirm")}</button><button class="btn sm" data-act="hno" data-id="${esc(h.id)}">${t("Not correct")}</button></div></div>`).join("")}
   </div>`;
 }
@@ -837,6 +857,9 @@ function myRouteView() {
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div><div class="kpi"><small>${t("Cartons")}</small><b>${tt.cartons}</b></div></div>
     ${S.all("handovers").some(h => h.driverId === user.id) || vs.some(x => +x.collected) ? cashCard() : ""}
+    ${vanCard()}${odoCard()}
+    ${(() => { const rr = revs().filter(x => x.driverId === user.id && ["open", "missed"].includes(x.s.st) && x.date <= S.today()).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
+      return rr.length ? `<h3>${t("Come back today")}</h3><ol class="stops">${rr.map(x => { const sh = S.get("shops", x.shopId); return sh ? stopItem(sh, vs, x) : ""; }).join("")}</ol><h3>${t("Today's route")}</h3>` : ""; })()}
     <div class="btns" style="margin:4px 0 12px"><button class="btn" data-act="findshop">${t("Find a shop")}</button><button class="btn" data-act="newshop">${t("+ New shop here")}</button></div>
     ${(() => { const mineP = S.all("shops").filter(s => s.status === "pending" && s.addedBy === user.id); return mineP.length ? `<h3>${t("New shops you added (waiting approval)")}</h3><ol class="stops">${mineP.map(s => stopItem(s, vs)).join("")}</ol><h3>${t("Today's route")}</h3>` : ""; })()}
     <ol class="stops">${ids.map(id => {
@@ -844,9 +867,9 @@ function myRouteView() {
     }).join("")}</ol>
   </div>`;
 }
-function stopItem(s, vs) {
+function stopItem(s, vs, rv) {
   const done = vs.filter(x => x.shopId === s.id);
-  return `<li class="${done.length ? "done" : ""}"><div><b>${esc(s.name)}</b><small>${[s.owner, s.phone, t("owes {b}", { b: money(bal(s).USD, "USD") })].filter(Boolean).map(esc).join(" · ")}</small>
+  return `<li class="${done.length ? "done" : ""}"><div><b>${esc(s.name)}</b>${rv ? `<small class="${revLate(rv) ? "offtag" : "ok"}">↺ ${t("Come back")}: ${revWhen(rv)}${revLate(rv) ? " · " + t("overdue") : ""}</small>` : ""}<small>${[s.owner, s.phone, t("owes {b}", { b: money(bal(s).USD, "USD") })].filter(Boolean).map(esc).join(" · ")}</small>
     ${done.map(x => `<small class="ok">✓ ${esc(x.time)} ${esc(t(KIND[x.kind] || x.kind))} ${esc(money(x.sale, x.currency))}, ${t("collected")} ${esc(money(x.collected, x.currency))}</small>`).join("")}</div>
     <div class="stop-act">${hasLoc(s) ? `<a class="btn ghost sm" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">${t("Directions")}</a>` : ""}
     <button class="btn ${done.length ? "" : "primary"} sm" data-act="checkin" data-id="${esc(s.id)}">${done.length ? t("Add entry") : t("I've arrived")}</button></div></li>`;
@@ -933,6 +956,9 @@ function getPos(maxAge = 30000) {
 }
 // best current position: a fresh tracking fix (last 20 s), else a new reading, else a recent cached one
 async function freshPos() { return Track.latest() || await getPos(0) || await getPos(60000); }
+const REASON = { owner: "Owner not available", closed: "Shop closed", stock: "Has enough stock", refused: "Not interested", other: "Other" };
+const BACK = { "": "No need to come back", today: "Later today", tmam: "Tomorrow morning", tmpm: "Tomorrow afternoon", date: "On a day and time", call: "Owner will call" };
+const AVAIL = { "": "—", mornings: "Mornings", afternoons: "Afternoons", evenings: "Evenings" };
 async function checkIn(shopId) {
   if (Track.off()) return VIEWS[view]();
   const s = S.get("shops", shopId);
@@ -948,15 +974,27 @@ async function checkIn(shopId) {
   const missing = [["owner", "Owner"], ["phone", "Phone"], ["notes", "Landmark / notes"]].filter(([k]) => !String(s[k] || "").trim());
   const firstVisit = !s.lastVisit && !C.CURRENCIES.some(c => Number(bal(s)[c]));
   const far = dist == null || dist > C.VISIT_RADIUS_M;
+  const its = items(), van = vanStock(user.id), rate = curRate();
   if (p) S.setPosition({ driverId: user.id, lat: p.lat, lng: p.lng, acc: Math.round(p.acc || 0), at: Date.now(), source: NATIVE ? "app" : "phone" });
   modal(`<h2>${esc(s.name)}</h2>
     <p class="${far ? "warnbox" : "okbox"}">${setsLoc ? t("This shop had no location yet. Your current location is now saved as the shop's location ✓") : weak ? t("GPS is not accurate enough yet (±{n} m) to save this shop's location. Stand outside at the shop entrance and tap the shop again.", { n: Math.round(p.acc) }) : dist == null ? t("Location unavailable. Turn on location and allow it, or explain below.") : far ? t("You are {d} m from this shop (limit {l} m). The entry will be flagged for the office.", { d: dist, l: C.VISIT_RADIUS_M }) : t("At the shop ✓ ({d} m)", { d: dist })}</p>
+    ${s.avail ? `<p class="note small">${t("Owner usually available: {a}", { a: t(AVAIL[s.avail] || s.avail) })}</p>` : ""}
     <form id="f" class="form">
       <label>${t("Type")}<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
-      <div class="row"><label>${t("Value of goods")}<input name="sale" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
-      <label>${t("Cash collected")}<input name="collected" type="number" step="any" min="0" value="0" inputmode="decimal"></label></div>
-      <div class="row"><label>${t("Cartons sold")}<input name="cartons" type="number" min="0" step="1" value="0" inputmode="numeric"></label>
+      <div id="sellBox">${its.length ? `<fieldset class="fs"><legend>${t("Goods given to the shop")}</legend>${qtyFields(null, null, van.loaded ? van.left : null)}
+          <p class="small">${t("Value of goods")}: <b id="vt">$0</b> <span class="muted">${t("(fixed prices)")}</span></p>${!van.loaded ? `<p class="note small">${t("You have no load from the store today. The visit will be flagged for the office.")}</p>` : ""}</fieldset>`
+        : `<div class="row"><label>${t("Value of goods")} (USD)<input name="sale" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
+          <label>${t("Cartons sold")}<input name="cartons" type="number" min="0" step="1" value="0" inputmode="numeric"></label></div>`}</div>
+      <div id="nosBox" hidden><fieldset class="fs"><legend>${t("Why no sale?")}</legend>
+        <label>${t("Reason (required)")}<select name="reason"><option value="">${t("Choose…")}</option>${Object.entries(REASON).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
+        <label>${t("Come back")}<select name="back">${Object.entries(BACK).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
+        <div class="row" id="backWhen" hidden><label id="bdL">${t("Day")}<input type="date" name="backDate" min="${S.today()}"></label><label>${t("Time the owner is there")}<input type="time" name="backTime"></label></div>
+        <label>${t("Owner usually available")}<select name="avail">${Object.entries(AVAIL).map(([k, l]) => `<option value="${k}" ${k === (s.avail || "") ? "selected" : ""}>${t(l)}</option>`).join("")}</select></label></fieldset></div>
+      <div class="row"><label>${t("Cash collected")}<input name="collected" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
       <label>${t("Currency")}<select name="currency">${C.CURRENCIES.map(c => `<option>${c}</option>`).join("")}</select></label></div>
+      <p class="muted small" id="conv" hidden></p>
+      <div id="awayBox"><label class="chk"><input type="checkbox" name="away"> ${t("The owner is not here: someone else received the goods or paid")}</label>
+        <label id="recvL" hidden>${t("Received by (name, required)")}<input name="recv"></label></div>
       ${photoField()}
       ${unplanned ? `<p class="note small">${t("This shop is not on today's route. The visit will be marked as unplanned.")}</p>` : ""}
       ${missing.length ? `<fieldset class="fs"><legend>${t("Missing shop details (fill if you know)")}</legend>${missing.map(([k, l]) => `<label>${t(l)}<input name="m_${k}" ${k === "phone" ? 'inputmode="tel"' : ""}></label>`).join("")}</fieldset>` : ""}
@@ -965,26 +1003,359 @@ async function checkIn(shopId) {
       <p class="muted small">${t("Current balance: {b}. New balance = balance + value − cash collected.", { b: esc(balText(s)) })}</p>
       <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save visit")}</button></div>
     </form>`);
+  const F = $("#f"), q = n => F.querySelector(`[name=${n}]`);
+  const sync = () => {
+    const k = q("kind").value, sells = ["sale", "delivery"].includes(k);
+    $("#sellBox").hidden = !sells; $("#nosBox").hidden = k !== "no-sale"; $("#awayBox").hidden = k === "no-sale";
+    $("#recvL").hidden = !q("away").checked || k === "no-sale"; q("recv").required = !$("#recvL").hidden;
+    q("reason").required = k === "no-sale";
+    const b = q("back").value; $("#backWhen").hidden = !["today", "date"].includes(b); $("#bdL").hidden = b !== "date"; q("backDate").required = b === "date";
+    if (its.length) { const f = Object.fromEntries(new FormData(F)); $("#vt").textContent = money(its.reduce((a, i) => a + (Math.max(0, Math.round(+f["q_" + i.id] || 0))) * (+i.price || 0), 0), "USD"); }
+    const amt = +q("collected").value || 0, cur = q("currency").value;
+    $("#conv").hidden = cur !== "SLSH"; if (cur === "SLSH") $("#conv").innerHTML = rate ? esc(convNote(amt, rate.rate)) : `<span class="offtag">${t("No exchange rate set. Ask the office before recording shillings.")}</span>`;
+  };
+  F.addEventListener("input", sync); F.addEventListener("change", sync);
+  q("reason").addEventListener("change", () => { if (q("reason").value === "owner" && !q("back").value) { q("back").value = s.avail === "mornings" ? "tmam" : s.avail ? "tmpm" : "today"; sync(); } });
+  sync();
   const getPh = wirePhoto(() => `${s.name} · ${S.today()} ${nowTime()}${p ? ` · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : ""}`);
-  $("#f").onsubmit = e => {
-    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+  F.onsubmit = e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(F));
     const ph = getPh(); if (!ph) return toast(t("Take a photo of the shop first."));
+    if (f.currency === "SLSH" && !rate && (+f.collected > 0 || +f.prev > 0)) return toast(t("No exchange rate set. Ask the office before recording shillings."));
     const photoOld = Date.now() - ph.takenAt > PHOTO_OLD_MIN * 60000;
     const sells = ["sale", "delivery"].includes(f.kind);
-    const sale = sells ? +f.sale || 0 : 0, cartons = sells ? Math.max(0, Math.round(+f.cartons || 0)) : 0;
+    let sale = 0, cartons = 0, lines = [];
+    if (sells && its.length) {
+      lines = its.map(i => ({ id: i.id, name: i.name, qty: Math.max(0, Math.round(+f["q_" + i.id] || 0)), price: +i.price || 0 })).filter(x => x.qty);
+      const over = van.loaded ? lines.filter(x => x.qty > (van.left[x.id] || 0)) : [];
+      if (over.length) return toast(t("You only have {n} of {i} with you.", { n: van.left[over[0].id] || 0, i: over[0].name }));
+      sale = Math.round(lines.reduce((a, x) => a + x.qty * x.price, 0) * 100) / 100; cartons = lines.reduce((a, x) => a + x.qty, 0);
+    } else if (sells) { sale = +f.sale || 0; cartons = Math.max(0, Math.round(+f.cartons || 0)); }
+    if (f.kind === "no-sale" && !f.reason) return toast(t("Choose why there was no sale."));
+    const away = f.kind !== "no-sale" && !!f.away;
+    if (away && !(f.recv || "").trim()) return toast(t("Write the name of the person who received it."));
+    const cashAmt = +f.collected || 0, collected = usd(cashAmt, f.currency, rate && rate.rate);
     const info = {}; missing.forEach(([k]) => { const v = (f["m_" + k] || "").trim(); if (v) info[k] = v; });
     if (Object.keys(info).length) S.upsert("shops", { id: shopId, ...info, infoBy: user.id });
-    if (firstVisit && +f.prev > 0) S.upsert("shops", { id: shopId, proposedBalance: { amount: +f.prev, currency: f.currency, by: user.id, at: Date.now() } });
-    const v = { date: S.today(), time: nowTime(), driverId: user.id, dev: Device.model, devId: Device.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist, flagged: far || photoOld, unplanned,
-      kind: f.kind, sale, cartons, collected: +f.collected || 0, currency: f.currency, note: f.note.trim(), photo: true, photoOld };
+    if (firstVisit && +f.prev > 0) S.upsert("shops", { id: shopId, proposedBalance: { amount: +f.prev, currency: f.currency, by: user.id, at: Date.now(), ...(f.currency === "SLSH" ? { rate: rate.rate } : {}) } });
+    if (f.kind === "no-sale" && f.avail !== (s.avail || "")) S.upsert("shops", { id: shopId, avail: f.avail, availBy: user.id });
+    const v = { date: S.today(), time: nowTime(), driverId: user.id, dev: Device.model, devId: Device.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist,
+      flagged: far || photoOld || (lines.length > 0 && !van.loaded), unplanned, kind: f.kind, sale, cartons, collected, currency: "USD", note: f.note.trim(), photo: true, photoOld,
+      ...(lines.length ? { lines, noLoad: !van.loaded } : {}), ...(f.currency === "SLSH" && cashAmt ? { cashCur: "SLSH", cashAmt, rate: rate.rate } : {}),
+      ...(f.kind === "no-sale" ? { reason: f.reason } : {}), ...(away ? { ownerAway: true, receivedBy: f.recv.trim() } : {}) };
     S.addVisit(v);
     S.savePhoto(v.id, { img: ph.img, driverId: user.id, shopId, date: v.date, at: Date.now(), takenAt: ph.takenAt });
+    if (f.kind === "no-sale" && f.back) {
+      const tm = MSGReport.addDays(S.today(), 1), slot = { today: "time", tmam: "morning", tmpm: "afternoon", date: f.backTime ? "time" : "morning", call: "call" }[f.back];
+      const due = { today: S.today(), tmam: tm, tmpm: tm, date: f.backDate || tm, call: S.today() }[f.back];
+      const prior = S.all("visits").filter(x => x.shopId === shopId && !x.void && x.id !== v.id).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+      let attempts = 1; for (const x of prior) { if (x.kind === "no-sale" && ["owner", "closed"].includes(x.reason)) attempts++; else break; }
+      S.upsert("revisits", { shopId, driverId: user.id, visitId: v.id, fromDate: v.date, fromTime: v.time, date: due, slot: f.back === "today" && !f.backTime ? "afternoon" : slot, time: f.backTime || "", reason: f.reason, attempts, callOwner: attempts >= 3, by: user.name, at: Date.now() });
+      if (attempts >= 3) toast(t("Third visit without the owner: the office will call the owner."));
+    }
     closeModal(); toast(t("Visit saved")); VIEWS[view]();
   };
 }
 
+/* ---------- EXCHANGE RATE (1 USD = ? SLSH, entered by hand) ---------- */
+const rates = () => S.all("rates").slice().sort((a, b) => b.at - a.at);
+const curRate = () => rates()[0] || null;
+const usd = (amt, cur, rate) => cur === "SLSH" ? Math.round((+amt || 0) / rate * 100) / 100 : +amt || 0;
+const convNote = (amt, rate) => t("{s} → {u} at {r}", { s: money(amt, "SLSH"), u: money(usd(amt, "SLSH", rate), "USD"), r: (+rate).toLocaleString() });
+const canRun = () => !!user && ["admin", "office", "manager"].includes(user.role);      // routes, loads, fuel vouchers
+const canStore = () => canRun() || (!!user && user.role === "store");                   // issue and take back goods
+const rateOld = r => r && Date.now() - r.at > (C.RATE_WARN_DAYS || 7) * 864e5;
+function rateCard() {
+  const r = curRate(), rs = rates();
+  return `<div class="card"><div class="card-h"><b>${t("Exchange rate")}</b>${canRun() ? `<button class="btn sm" data-act="setrate">${t("Change rate")}</button>` : ""}</div>
+    ${r ? `<p class="rate-big">1 USD = ${(+r.rate).toLocaleString()} SLSH</p><p class="muted small">${t("Set by {n}, {t}", { n: esc(r.by), t: esc(when(r.at)) })}${r.note ? " · " + esc(r.note) : ""}</p>`
+      : `<p class="warnbox small">${t("No exchange rate set yet. Shilling amounts cannot be recorded until the office sets one.")}</p>`}
+    ${rateOld(r) ? `<p class="warnbox small">${t("The rate has not been updated for {n} days. Check it is still correct.", { n: Math.floor((Date.now() - r.at) / 864e5) })}</p>` : ""}
+    ${rs.length > 1 ? `<details><summary class="small">${t("Earlier rates")}</summary><ul class="list">${rs.slice(1, 10).map(x => `<li><div><b>${(+x.rate).toLocaleString()}</b><small>${esc(x.by)} · ${esc(when(x.at))}${x.note ? " · " + esc(x.note) : ""}</small></div></li>`).join("")}</ul></details>` : ""}</div>`;
+}
+function rateForm() {
+  const r = curRate();
+  modal(`<h2>${t("Change exchange rate")}</h2><form id="f" class="form">
+    <label>${t("1 USD = how many SLSH?")}<input name="rate" type="number" min="1" step="any" required inputmode="decimal" value="${r ? r.rate : ""}"></label>
+    <label>${t("Note")}<input name="note" placeholder="${t("e.g. market rate today")}"></label>
+    <p class="muted small">${t("Used from now on. Amounts already recorded keep the rate they were recorded with. Your name and the time are saved with the rate.")}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), v = +f.rate; if (!(v > 0)) return;
+    S.upsert("rates", { rate: v, note: f.note.trim(), by: user.name, at: Date.now(), date: S.today(), label: "1 USD = " + v.toLocaleString() + " SLSH" }); closeModal(); toast(t("Rate saved")); VIEWS[view](); };
+}
+
+/* ---------- PHOTOS (named, for odometer and fuel slips) ---------- */
+const photoIn = (n, l) => `<label class="photo">${l}<input type="file" name="${n}" accept="image/*" capture="environment" required></label><img id="pv_${n}" class="pv" hidden alt="">`;
+function wireNamed(n, stamp) {
+  let res = null; const inp = $(`#f [name=${n}]`);
+  inp.onchange = async () => { const fl = inp.files[0]; res = null; if (!fl) return;
+    try { res = { img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now() }; $("#pv_" + n).src = res.img; $("#pv_" + n).hidden = false; } catch (e) { toast(t("Could not read the photo. Please take it again.")); } };
+  return () => res;
+}
+
+/* ---------- ITEMS AND STOCK ---------- */
+const items = () => S.all("items").filter(i => i.active !== false).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+const itemName = id => (S.get("items", id) || { name: "?" }).name;
+const qtyTxt = m => Object.entries(Array.isArray(m) ? Object.fromEntries(m.map(x => [x.id, x.qty])) : m || {}).filter(([, q]) => +q).map(([id, q]) => `${q} × ${itemName(id)}`).join(", ") || "—";
+const LOAD_ST = { requested: "Requested", approved: "Approved, waiting at the store", issued: "Issued by the store", received: "Received by the driver", returned: "Returned to the store" };
+// what a driver still carries today: issued − sold at shops (returned loads are closed)
+function vanStock(driverId, d = S.today()) {
+  const ls = S.all("loads").filter(l => l.driverId === driverId && l.date === d && ["issued", "received"].includes(l.status)), left = {};
+  ls.forEach(l => Object.entries(l.issued || {}).forEach(([id, q]) => left[id] = (left[id] || 0) + (+q || 0)));
+  visitsOn(d).filter(v => v.driverId === driverId).forEach(v => (v.lines || []).forEach(x => left[x.id] = (left[x.id] || 0) - (+x.qty || 0)));
+  return { loaded: ls.length > 0, left, loads: ls };
+}
+const qtyFields = (sel, pre, max) => items().map(i => `<div class="qrow"><span><b>${esc(i.name)}</b><small>${esc(i.unit || "")} · ${money(i.price, "USD")}${max ? " · " + t("{n} with you", { n: max[i.id] || 0 }) : ""}${sel === "store" ? " · " + t("{n} in store", { n: +i.stock || 0 }) : ""}</small></span>
+  <input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${(pre || {})[i.id] || 0}"></div>`).join("");
+const readQty = f => { const o = {}; Object.keys(f).filter(k => k.startsWith("q_")).forEach(k => { const n = Math.max(0, Math.round(+f[k] || 0)); if (n) o[k.slice(2)] = n; }); return o; };
+const byWho = () => ({ by: user.name, uid: S.me ? S.me() : "", override: user.role !== "store" });
+
+function storeView() {
+  const its = S.all("items").sort((a, b) => (a.name || "").localeCompare(b.name || "")), ls = S.all("loads").filter(l => l.date === date).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const low = its.filter(i => i.active !== false && i.low !== "" && i.low != null && (+i.stock || 0) <= +i.low);
+  const R = MSGReport.stockOf({ items: its, loads: S.all("loads"), visits: S.all("visits"), stock: S.all("stock"), from: date, to: date });
+  const moves = S.all("stock").slice().sort((a, b) => b.at - a.at).slice(0, 15);
+  $("#main").innerHTML = `
+  <div class="page">
+    <div class="head"><h1>${t("Store")}</h1><div class="actions"><input type="date" id="stDate" value="${esc(date)}">${canRun() ? `<button class="btn" data-act="loadnew">${t("+ Load for a driver")}</button>` : ""}${canStore() ? `<button class="btn" data-act="stockin">${t("+ Stock in")}</button><button class="btn" data-act="stockcount">${t("Stock count")}</button>` : ""}</div></div>
+    ${!its.length ? `<p class="note">${t("No items yet: add items first. The item list (name, unit, fixed price) can be added at any time.")}</p>` : ""}
+    ${low.length ? `<p class="warnbox">${t("Low in the store: {l}", { l: esc(low.map(i => `${i.name} (${+i.stock || 0})`).join(", ")) })}</p>` : ""}
+    <h2>${t("Morning loads")} <span class="count">${ls.length}</span></h2>
+    ${ls.length ? `<div class="cards">${ls.map(loadCard).join("")}</div>` : `<p class="muted">${t("No loads on this day.")}</p>`}
+    ${R.per.some(p => p.rows.length) ? `<h2>${t("Taken, sold and returned")}</h2><table class="tbl stack"><thead><tr><th>${t("Driver")}</th><th>${t("Item")}</th><th class="num">${t("Taken")}</th><th class="num">${t("Sold")}</th><th class="num">${t("Returned")}</th><th class="num">${t("Difference")}</th></tr></thead><tbody>
+      ${R.per.flatMap(p => p.rows.map(r => `<tr class="${r.diff ? "flag" : ""}"><td>${esc((S.get("drivers", p.driverId) || {}).name || "?")}</td><td>${esc(r.item.name)}</td><td class="num">${r.iss}</td><td class="num">${r.sold}</td><td class="num">${r.ret}</td><td class="num">${r.diff == null ? `<small class="muted">${t("not returned yet")}</small>` : r.diff > 0 ? t("{n} missing", { n: r.diff }) : r.diff < 0 ? t("{n} extra", { n: -r.diff }) : "0 ✓"}</td></tr>`)).join("")}</tbody></table>` : ""}
+    <div class="head"><h2>${t("Items in the store")} <span class="count">${its.filter(i => i.active !== false).length}</span></h2>${canRun() ? `<button class="btn primary" data-act="additem">${t("+ Add item")}</button>` : ""}</div>
+    <table class="tbl stack"><thead><tr><th>${t("Item")}</th><th>${t("Unit")}</th><th class="num">${t("Fixed price")}</th><th class="num">${t("On hand")}</th><th class="num">${t("Low level")}</th><th></th></tr></thead><tbody>
+    ${its.map(i => `<tr class="${i.active === false ? "voided" : low.includes(i) ? "flag" : ""}"><td><b>${esc(i.name)}</b>${i.per ? `<br><small>${t("{n} pieces per unit", { n: esc(i.per) })}</small>` : ""}</td><td>${esc(i.unit || "")}</td><td class="num">${money(i.price, "USD")}</td><td class="num">${+i.stock || 0}</td><td class="num">${i.low ?? "—"}</td>
+      <td class="row-act">${canRun() ? `<button class="btn ghost sm" data-act="edititem" data-id="${esc(i.id)}">${t("Edit")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No items yet.")}</td></tr>`}</tbody></table>
+    <h2>${t("Stock in and counts")}</h2>
+    ${moves.length ? `<ul class="list">${moves.map(m => `<li><div><b>${m.type === "in" ? t("Stock in") : t("Stock count")}</b> · ${esc(m.date)}<small>${esc(m.type === "in" ? qtyTxt(m.lines) : Object.entries(m.counted || {}).map(([id, q]) => `${itemName(id)} ${q} (${t("was")} ${(m.before || {})[id] ?? "?"})`).join(", "))}</small>
+      <small>${t("by {n}", { n: esc(m.by) })}${m.override ? " · " + t("office override") : ""}${m.note || m.reason ? " · " + esc(m.note || m.reason) : ""}</small></div></li>`).join("")}</ul>` : `<p class="muted">${t("Nothing recorded yet.")}</p>`}
+  </div>`;
+  $("#stDate").onchange = e => { date = e.target.value; storeView(); };
+}
+function loadCard(l) {
+  const d = S.get("drivers", l.driverId) || {}, st = l.status;
+  const line = (lab, m, who, at, ov) => m ? `<p class="small"><b>${t(lab)}:</b> ${esc(qtyTxt(m))}${who ? `<br><small class="muted">${t("by {n}", { n: esc(who) })}${at ? ", " + esc(when(at)) : ""}${ov ? " · " + t("office override") : ""}</small>` : ""}</p>` : "";
+  return `<div class="card"><div class="card-h"><b>${esc(d.name || "?")}</b><span class="tag ${st}">${t(LOAD_ST[st] || st)}</span></div>
+    ${line("Requested", l.requested, l.requestedBy, l.at)}${line("Approved", l.approved, l.approvedBy, l.approvedAt)}${line("Issued", l.issued, l.issuedBy, l.issuedAt, l.issueOverride)}
+    ${l.receivedAt ? `<p class="small ok">✓ ${t("Driver confirmed receipt, {t}", { t: esc(when(l.receivedAt)) })}</p>` : ""}${line("Returned", l.returned, l.returnedBy, l.returnedAt, l.returnOverride)}
+    <div class="btns">${st === "requested" && canRun() ? `<button class="btn primary sm" data-act="loadapprove" data-id="${esc(l.id)}">${t("Approve")}</button>` : ""}
+      ${st === "approved" && canStore() ? `<button class="btn primary sm" data-act="loadissue" data-id="${esc(l.id)}">${t("Issue goods")}</button>` : ""}
+      ${["issued", "received"].includes(st) && canStore() ? `<button class="btn sm" data-act="loadreturn" data-id="${esc(l.id)}">${t("Take back goods")}</button>` : ""}</div></div>`;
+}
+function itemForm(i = {}) {
+  modal(`<h2>${i.id ? t("Edit item") : t("New item")}</h2><form id="f" class="form">
+    <label>${t("Item name")}<input name="name" required value="${esc(i.name)}"></label>
+    <div class="row"><label>${t("Unit")}<select name="unit">${["carton", "box", "piece"].map(u => `<option value="${u}" ${u === i.unit ? "selected" : ""}>${t(u[0].toUpperCase() + u.slice(1))}</option>`).join("")}</select></label>
+    <label>${t("Pieces per unit")}<input name="per" type="number" min="0" step="1" value="${esc(i.per ?? "")}"></label></div>
+    <div class="row"><label>${t("Fixed price (USD)")}<input name="price" type="number" min="0" step="any" required value="${esc(i.price ?? "")}"></label>
+    <label>${t("Low-stock warning level")}<input name="low" type="number" min="0" step="1" value="${esc(i.low ?? "")}"></label></div>
+    <label>${t("Status")}<select name="active"><option value="1">${t("Active")}</option><option value="0" ${i.active === false ? "selected" : ""}>${t("Inactive")}</option></select></label>
+    ${i.id ? `<p class="muted small">${t("Stock on hand changes only through stock in, loads, returns and stock counts.")}</p>` : `<p class="muted small">${t("Add the quantity in the store with \"Stock in\" or \"Stock count\".")}</p>`}
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    S.upsert("items", { id: i.id, name: f.name.trim(), unit: f.unit, per: f.per === "" ? null : +f.per, price: +f.price || 0, low: f.low === "" ? null : +f.low, active: f.active === "1", ...(i.id ? {} : { stock: 0 }) });
+    closeModal(); toast(t("Item saved")); VIEWS[view](); };
+}
+function stockInForm() {
+  if (!items().length) return toast(t("No items yet: add items first."));
+  modal(`<h2>${t("Stock in")}</h2><p class="muted">${t("Goods arriving at the store.")}</p><form id="f" class="form">${qtyFields("store")}
+    <label>${t("Supplier / delivery note")}<input name="note" required></label>
+    ${user.role !== "store" ? `<p class="note small">${t("You are not the storekeeper: this will be recorded as an office override with your name.")}</p>` : ""}
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), q = readQty(f); if (!Object.keys(q).length) return toast(t("Enter at least one quantity."));
+    S.stockMove("stock", { type: "in", date: S.today(), lines: Object.entries(q).map(([id, qty]) => ({ id, qty })), note: f.note.trim(), at: Date.now(), ...byWho(), label: t("Stock in") + " " + S.today() }, q);
+    closeModal(); toast(t("Stock added")); VIEWS[view](); };
+}
+function stockCountForm() {
+  if (!items().length) return toast(t("No items yet: add items first."));
+  modal(`<h2>${t("Stock count")}</h2><p class="muted">${t("Enter what is physically in the store. Any difference needs a reason.")}</p><form id="f" class="form">
+    ${items().map(i => `<div class="qrow"><span><b>${esc(i.name)}</b><small>${t("System says {n}", { n: +i.stock || 0 })}</small></span><input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${+i.stock || 0}"></div>`).join("")}
+    <label>${t("Reason for any difference")}<input name="reason"></label>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save count")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), counted = {}, before = {}, delta = {};
+    items().forEach(i => { const n = Math.max(0, Math.round(+f["q_" + i.id] || 0)), b = +i.stock || 0; if (n !== b) { counted[i.id] = n; before[i.id] = b; delta[i.id] = n - b; } });
+    if (!Object.keys(counted).length) { closeModal(); return toast(t("Count matches the system ✓")); }
+    if (!f.reason.trim()) return toast(t("Give a reason for the difference."));
+    S.stockMove("stock", { type: "count", date: S.today(), counted, before, reason: f.reason.trim(), at: Date.now(), ...byWho(), label: t("Stock count") + " " + S.today() }, delta);
+    closeModal(); toast(t("Count saved")); VIEWS[view](); };
+}
+// office/manager: a load for a driver (approved straight away), or approve a driver's request
+function loadForm(l) {
+  if (!items().length) return toast(t("No items yet: add items first."));
+  const drv = S.all("drivers").filter(x => x.active !== false);
+  modal(`<h2>${l ? t("Approve load") : t("Load for a driver")}</h2><form id="f" class="form">
+    ${l ? `<p><b>${esc((S.get("drivers", l.driverId) || {}).name || "")}</b> · ${esc(l.date)}</p>` : `<div class="row"><label>${t("Driver")}<select name="driverId" required>${opts(drv, "")}</select></label><label>${t("Date")}<input type="date" name="date" value="${esc(date)}" required></label></div>`}
+    ${qtyFields("store", l ? l.requested : null)}
+    <p class="muted small">${t("Approved quantities go to the storekeeper to issue. You can reduce a request.")}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Approve")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), q = readQty(f); if (!Object.keys(q).length) return toast(t("Enter at least one quantity."));
+    const dn = (S.get("drivers", l ? l.driverId : f.driverId) || {}).name || "";
+    S.upsert("loads", l ? { id: l.id, status: "approved", approved: q, approvedBy: user.name, approvedAt: Date.now() }
+      : { date: f.date, driverId: f.driverId, status: "approved", requested: q, requestedBy: user.name, at: Date.now(), approved: q, approvedBy: user.name, approvedAt: Date.now(), label: t("Load") + " " + dn + " " + f.date });
+    closeModal(); toast(t("Load approved")); VIEWS[view](); };
+}
+function issueForm(l) {
+  const short = Object.entries(l.approved || {}).filter(([id, q]) => (+(S.get("items", id) || {}).stock || 0) < q);
+  modal(`<h2>${t("Issue goods")}</h2><p><b>${esc((S.get("drivers", l.driverId) || {}).name || "")}</b> · ${esc(qtyTxt(l.approved))}</p>
+    ${short.length ? `<p class="warnbox small">${t("Not enough in the store according to the system: {l}", { l: esc(short.map(([id]) => itemName(id)).join(", ")) })}</p>` : ""}
+    ${user.role !== "store" ? `<p class="note small">${t("You are not the storekeeper: this will be recorded as an office override with your name.")}</p>` : ""}
+    <p class="muted small">${t("The goods leave the store now. The driver confirms on his phone that he received them.")}</p>
+    <div class="btns"><span></span><button class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary" id="yes">${t("Issue goods")}</button></div>`);
+  $("#yes").onclick = () => { const neg = {}; Object.entries(l.approved || {}).forEach(([id, q]) => neg[id] = -q);
+    S.stockMove("loads", { id: l.id, status: "issued", issued: l.approved, issuedBy: user.name, issuedAt: Date.now(), issueOverride: user.role !== "store", label: l.label || t("Load") }, neg);
+    closeModal(); toast(t("Goods issued")); VIEWS[view](); };
+}
+function returnForm(l) {
+  const v = vanStock(l.driverId, l.date), exp = {}; Object.entries(v.left).forEach(([id, q]) => { if (q > 0) exp[id] = q; });
+  modal(`<h2>${t("Take back goods")}</h2><p><b>${esc((S.get("drivers", l.driverId) || {}).name || "")}</b> · ${esc(l.date)}</p>
+    <p class="muted small">${t("Count what the driver brings back. Filled in with what the system expects (taken − sold).")}</p>
+    <form id="f" class="form">${items().filter(i => (l.issued || {})[i.id] || exp[i.id]).map(i => `<div class="qrow"><span><b>${esc(i.name)}</b><small>${t("Expected {n}", { n: exp[i.id] || 0 })}</small></span><input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${exp[i.id] || 0}"></div>`).join("")}
+    ${user.role !== "store" ? `<p class="note small">${t("You are not the storekeeper: this will be recorded as an office override with your name.")}</p>` : ""}
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save return")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const q = readQty(Object.fromEntries(new FormData(e.target)));
+    // other loads of the same day are closed together
+    v.loads.forEach((x, i) => S.stockMove("loads", { id: x.id, status: "returned", returned: i === 0 ? q : {}, returnedBy: user.name, returnedAt: Date.now(), returnOverride: user.role !== "store", label: x.label || t("Load") }, i === 0 ? q : {}));
+    const diff = Object.keys({ ...exp, ...q }).filter(id => (exp[id] || 0) !== (q[id] || 0));
+    closeModal(); toast(diff.length ? t("Return saved – {n} item(s) do not match", { n: diff.length }) : t("Return saved ✓")); VIEWS[view](); };
+}
+// driver: ask the office for a load
+function loadRequestForm() {
+  if (!items().length) return toast(t("The office has not added items yet."));
+  modal(`<h2>${t("Request a load")}</h2><form id="f" class="form">${qtyFields()}
+    <p class="muted small">${t("The office approves the load, then the storekeeper gives you the goods.")}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Send request")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const q = readQty(Object.fromEntries(new FormData(e.target))); if (!Object.keys(q).length) return toast(t("Enter at least one quantity."));
+    S.upsert("loads", { date: S.today(), driverId: user.id, status: "requested", requested: q, requestedBy: user.name, at: Date.now(), label: t("Load") + " " + user.name + " " + S.today() });
+    closeModal(); toast(t("Request sent to the office")); VIEWS[view](); };
+}
+function vanCard() {
+  const today = S.all("loads").filter(l => l.driverId === user.id && l.date === S.today()), v = vanStock(user.id);
+  if (!today.length && !items().length) return "";
+  const left = Object.entries(v.left).filter(([, q]) => q);
+  return `<div class="card"><div class="card-h"><b>${t("Goods in your vehicle")}</b>${items().length ? `<button class="btn sm" data-act="loadreq">${t("Request a load")}</button>` : ""}</div>
+    ${today.map(l => `<p class="small"><span class="tag ${l.status}">${t(LOAD_ST[l.status] || l.status)}</span> ${esc(qtyTxt(l.issued || l.approved || l.requested))}</p>
+      ${l.status === "issued" ? `<div class="note small">${t("The store issued these goods to you. Check them and confirm.")}<div class="btns"><button class="btn primary sm" data-act="loadgot" data-id="${esc(l.id)}">${t("I received them")}</button></div></div>` : ""}`).join("")}
+    ${v.loaded ? `<p class="small"><b>${t("Left with you now")}:</b> ${left.length ? esc(left.map(([id, q]) => `${q} × ${itemName(id)}`).join(", ")) : t("nothing")}</p><p class="muted small">${t("Bring back what is left at the end of the day. The storekeeper counts it.")}</p>` : !today.length ? `<p class="muted small">${t("No load today.")}</p>` : ""}</div>`;
+}
+
+/* ---------- FUEL AND ODOMETER ---------- */
+const lastOdo = vehicleId => S.all("odo").filter(o => o.vehicleId === vehicleId).sort((a, b) => b.at - a.at)[0];
+const myVehicle = () => { const r = S.routeFor(user.id); return (r && r.vehicleId) || (S.get("drivers", user.id) || {}).vehicleId || ""; };
+function odoCard() {
+  const vid = myVehicle(), mine = S.all("odo").filter(o => o.driverId === user.id && o.date === S.today());
+  const st = mine.find(o => o.kind === "start"), en = mine.find(o => o.kind === "end");
+  const vs = S.all("vouchers").filter(x => x.driverId === user.id && x.status !== "filled");
+  return `<div class="card"><b>${t("Odometer and fuel")}</b>
+    ${!vid ? `<p class="muted small">${t("No vehicle assigned today.")}</p>` : `
+    <p class="small">${st ? `✓ ${t("Start of day: {k} km", { k: st.km })}` : `<span class="offtag">${t("Start-of-day reading missing")}</span>`}${en ? ` · ✓ ${t("End of day: {k} km", { k: en.km })}` : ""}</p>
+    <div class="btns">${!st ? `<button class="btn primary sm" data-act="odo" data-k="start">${t("Start-of-day reading")}</button>` : !en ? `<button class="btn sm" data-act="odo" data-k="end">${t("End-of-day reading")}</button>` : ""}</div>`}
+    ${vs.map(x => `<div class="note small">${t("Fuel voucher {n}: {l} L at {s}", { n: esc(x.no || ""), l: esc(x.litres), s: esc(x.station || "—") })}${x.type === "direct" ? " · " + t("direct approval") : ""}
+      <div class="btns"><button class="btn primary sm" data-act="fill" data-id="${esc(x.id)}">${t("Confirm fill-up")}</button></div></div>`).join("")}</div>`;
+}
+function odoForm(kind) {
+  const vid = myVehicle(), v = S.get("vehicles", vid) || {}, last = lastOdo(vid);
+  modal(`<h2>${kind === "start" ? t("Start-of-day reading") : t("End-of-day reading")}</h2><p class="muted">${t("Vehicle")} ${esc(v.plate || "")}${last ? " · " + t("last reading {k} km", { k: last.km }) : ""}</p>
+    <form id="f" class="form"><label>${t("Odometer (km)")}<input name="km" type="number" min="0" step="1" required inputmode="numeric"></label>
+    ${photoIn("ph", t("Photo of the odometer (required)"))}
+    <label>${t("Note")}<input name="note" placeholder="${t("Optional")}"></label>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  const getPh = wireNamed("ph", () => `${v.plate || ""} · ${S.today()} ${nowTime()}`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), km = +f.km, ph = getPh();
+    if (!ph) return toast(t("Take a photo of the odometer first."));
+    if (last && km < +last.km && !f.note.trim()) return toast(t("This is lower than the last reading ({k} km). Check it, or explain in the note.", { k: last.km }));
+    const id = "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: vid, kind, km, note: f.note.trim(), photo: true });
+    S.savePhoto("odo-" + id, { img: ph.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: ph.takenAt });
+    closeModal(); toast(t("Reading saved")); VIEWS[view](); };
+}
+function fillForm(x) {
+  const v = S.get("vehicles", x.vehicleId) || {}, last = lastOdo(x.vehicleId);
+  modal(`<h2>${t("Confirm fill-up")}</h2><p class="muted">${t("Voucher {n}: {l} L", { n: esc(x.no || ""), l: esc(x.litres) })} · ${esc(v.plate || "")}</p>
+    <form id="f" class="form"><div class="row"><label>${t("Litres put in")}<input name="litres" type="number" min="0" step="any" required inputmode="decimal" value="${esc(x.litres)}"></label>
+    <label>${t("Odometer (km)")}<input name="km" type="number" min="0" step="1" required inputmode="numeric"></label></div>
+    ${photoIn("po", t("Photo of the odometer (required)"))}${photoIn("ps", t("Photo of the slip or receipt (required)"))}
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  const g1 = wireNamed("po", () => `${v.plate || ""} · ${S.today()} ${nowTime()}`), g2 = wireNamed("ps", () => `${t("Fuel")} ${x.no || ""} · ${S.today()} ${nowTime()}`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), a = g1(), b = g2();
+    if (!a || !b) return toast(t("Take both photos first."));
+    const km = +f.km, litres = +f.litres;
+    if (last && km < +last.km) return toast(t("This is lower than the last reading ({k} km). Check it.", { k: last.km }));
+    const id = "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: x.vehicleId, kind: "fuel", km, litres, voucherId: x.id, photo: true });
+    S.upsert("vouchers", { id: x.id, status: "filled", filled: { litres, km, at: Date.now(), odoId: id } });
+    S.savePhoto("odo-" + id, { img: a.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: a.takenAt });
+    S.savePhoto("slip-" + id, { img: b.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: b.takenAt });
+    closeModal(); toast(litres > +x.litres + 0.5 ? t("Saved. More litres than the voucher: the office will be told.") : t("Fill-up saved")); VIEWS[view](); };
+}
+function voucherForm() {
+  const drv = S.all("drivers").filter(x => x.active !== false), n = S.all("vouchers").length + 1;
+  modal(`<h2>${t("Issue fuel voucher")}</h2><form id="f" class="form">
+    <div class="row"><label>${t("Voucher / slip number")}<input name="no" required value="${esc("FV-" + String(n).padStart(4, "0"))}"></label><label>${t("Date")}<input type="date" name="date" value="${S.today()}" required></label></div>
+    <div class="row"><label>${t("Driver")}<select name="driverId" required>${opts(drv, "")}</select></label><label>${t("Vehicle")}<select name="vehicleId" required>${opts(S.all("vehicles"), "", x => x.id, x => x.plate)}</select></label></div>
+    <div class="row"><label>${t("Litres")}<input name="litres" type="number" min="0.5" step="any" required inputmode="decimal"></label><label>${t("Fuel station")}<input name="station"></label></div>
+    <label>${t("Type")}<select name="type"><option value="voucher">${t("Paper voucher / slip")}</option><option value="direct">${t("Direct approval to the station")}</option></select></label>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Issue")}</button></div></form>`);
+  const sel = $("#f [name=driverId]"), vs = $("#f [name=vehicleId]");
+  const pick = () => { const d = S.get("drivers", sel.value) || {}; if (d.vehicleId) vs.value = d.vehicleId; }; sel.onchange = pick; pick();
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    S.upsert("vouchers", { no: f.no.trim(), date: f.date, driverId: f.driverId, vehicleId: f.vehicleId, litres: +f.litres, station: f.station.trim(), type: f.type, status: "issued", by: user.name, at: Date.now(), label: t("Fuel voucher") + " " + f.no.trim() });
+    closeModal(); toast(t("Voucher issued")); VIEWS[view](); };
+}
+let fuelFrom = null;
+function fuelView() {
+  const to = S.today(); fuelFrom = fuelFrom || MSGReport.addDays(to, -29);
+  const F = MSGReport.fuel({ vehicles: S.all("vehicles"), odo: S.all("odo"), vouchers: S.all("vouchers"), from: fuelFrom, to, routeKm: {} });
+  const vs = S.all("vouchers").filter(x => x.date >= fuelFrom).sort((a, b) => b.at - a.at), odo = S.all("odo").filter(o => o.date >= fuelFrom).sort((a, b) => b.at - a.at);
+  const dn = id => esc((S.get("drivers", id) || {}).name || "?"), pl = id => esc((S.get("vehicles", id) || {}).plate || "?");
+  $("#main").innerHTML = `
+  <div class="page">
+    <div class="head"><h1>${t("Fuel and odometer")}</h1><div class="actions"><label class="inl">${t("From")} <input type="date" id="fuFrom" value="${esc(fuelFrom)}"></label>${canRun() ? `<button class="btn primary" data-act="voucher">${t("+ Fuel voucher")}</button>` : ""}</div></div>
+    <p class="muted">${t("Fuel is matched with the odometer: km per litre for each vehicle between fill-ups, compared with its usual rate. Big drops, odometer readings that go backwards, km driven after hours and fill-ups above the voucher are flagged.")}</p>
+    <table class="tbl stack"><thead><tr><th>${t("Vehicle")}</th><th class="num">${t("Km driven")}</th><th class="num">${t("Litres")}</th><th class="num">${t("Km per litre")}</th><th class="num">${t("Usual")}</th><th>${t("Warnings")}</th></tr></thead><tbody>
+    ${F.map(f => `<tr class="${f.flags.length ? "flag" : ""}"><td><b>${esc(f.v.plate)}</b></td><td class="num">${f.kmOdo}</td><td class="num">${f.litres}</td><td class="num">${f.kmL ?? "—"}</td><td class="num">${f.avg ?? "—"}</td><td>${f.flags.map(x => `<small class="offtag">⚑ ${esc(x)}</small>`).join("<br>") || `<small class="muted">${t("None")}</small>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No readings yet.")}</td></tr>`}</tbody></table>
+    <h2>${t("Fuel vouchers")} <span class="count">${vs.length}</span></h2>
+    <table class="tbl stack"><thead><tr><th>${t("Voucher")}</th><th>${t("Date")}</th><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th class="num">${t("Litres")}</th><th>${t("Station")}</th><th>${t("Status")}</th><th>${t("Issued by")}</th></tr></thead><tbody>
+    ${vs.map(x => `<tr class="${x.filled && +x.filled.litres > +x.litres + 0.5 ? "flag" : ""}"><td><b>${esc(x.no)}</b>${x.type === "direct" ? `<br><small>${t("direct approval")}</small>` : ""}</td><td>${esc(x.date)}</td><td>${dn(x.driverId)}</td><td>${pl(x.vehicleId)}</td><td class="num">${esc(x.litres)}</td><td>${esc(x.station || "—")}</td>
+      <td>${x.status === "filled" ? `✓ ${esc(x.filled.litres)} L · ${esc(x.filled.km)} km<br><button class="btn ghost sm" data-act="photo" data-id="slip-${esc(x.filled.odoId)}" data-title="${t("Slip")} ${esc(x.no)}">${t("Slip")}</button> <button class="btn ghost sm" data-act="photo" data-id="odo-${esc(x.filled.odoId)}" data-title="${t("Odometer")} ${esc(x.no)}">${t("Odometer")}</button>` : `<small class="offtag">${t("Not confirmed yet")}</small>`}</td><td>${esc(x.by || "")}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">${t("No vouchers yet.")}</td></tr>`}</tbody></table>
+    <h2>${t("Odometer readings")}</h2>
+    <table class="tbl stack"><thead><tr><th>${t("Date")}</th><th>${t("Vehicle")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Km")}</th><th>${t("Photo")}</th></tr></thead><tbody>
+    ${odo.slice(0, 60).map(o => `<tr><td>${esc(o.date)} ${esc(new Date(o.at).toTimeString().slice(0, 5))}</td><td>${pl(o.vehicleId)}</td><td>${dn(o.driverId)}</td><td>${t(o.kind === "start" ? "Start of day" : o.kind === "end" ? "End of day" : "Fill-up")}${o.litres ? " · " + esc(o.litres) + " L" : ""}${o.note ? `<br><small>${esc(o.note)}</small>` : ""}</td><td class="num">${esc(o.km)}</td>
+      <td>${o.photo ? `<button class="btn ghost sm" data-act="photo" data-id="odo-${esc(o.id)}" data-title="${pl(o.vehicleId)} · ${esc(o.km)} km">${t("View")}</button>` : "—"}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No readings yet.")}</td></tr>`}</tbody></table>
+  </div>`;
+  $("#fuFrom").onchange = e => { fuelFrom = e.target.value || null; fuelView(); };
+}
+
+/* ---------- RETURN VISITS ---------- */
+const revs = () => S.all("revisits").map(r => ({ ...r, s: MSGReport.revState(r, S.all("visits"), S.today()) }));
+const SLOT = { time: "at {t}", morning: "in the morning", afternoon: "in the afternoon", call: "when the owner calls" };
+const revWhen = r => r.slot === "call" ? t("Owner will call") : `${r.date === S.today() ? t("Today") : r.date === MSGReport.addDays(S.today(), 1) ? t("Tomorrow") : esc(r.date)} ${t(SLOT[r.slot] || "", { t: r.time || "" })}`;
+const revLate = r => r.s.st === "missed" || (r.s.st === "open" && r.date === S.today() && r.slot === "time" && r.time && nowTime() > r.time) || (r.s.st === "open" && r.date === S.today() && r.slot === "morning" && nowTime() > "12:30");
+function revisitCard() {
+  const rs = revs(), open = rs.filter(r => ["open", "missed"].includes(r.s.st) && r.date <= S.today()), wait = rs.filter(r => r.s.st === "waiting"), call = rs.filter(r => r.callOwner && ["open", "missed", "waiting"].includes(r.s.st));
+  if (!open.length && !wait.length && !call.length) return "";
+  const row = r => { const s = S.get("shops", r.shopId) || {}; return `<li><div><b>${esc(s.name || "?")}</b> ${revLate(r) ? `<span class="offtag">${t("overdue")}</span>` : ""}<small>${revWhen(r)} · ${t("booked by {n}", { n: esc((S.get("drivers", r.driverId) || {}).name || "?") })}${r.attempts > 1 ? " · " + t("attempt {n}", { n: r.attempts }) : ""}${r.note ? " · " + esc(r.note) : ""}</small></div>
+    ${canRun() ? `<button class="btn ghost sm" data-act="revcancel" data-id="${esc(r.id)}">${t("Cancel")}</button>` : ""}</li>`; };
+  return `<div class="card"><b>${t("Return visits")}</b>
+    ${call.length ? `<p class="warnbox small">${t("Office to call the owner (3 failed attempts): {l}", { l: esc(call.map(r => { const s = S.get("shops", r.shopId) || {}; return `${s.name || "?"} ${s.phone || ""}`; }).join(", ")) })}</p>` : ""}
+    ${open.length ? `<h3>${t("Due today or overdue")}</h3><ul class="list">${open.map(row).join("")}</ul>` : ""}
+    ${wait.length ? `<h3>${t("Waiting for the owner to call")}</h3><ul class="list">${wait.map(row).join("")}</ul>` : ""}</div>`;
+}
+// route planning: return visits due on the chosen day
+function revisitPlanCard() {
+  const due = revs().filter(r => r.date === date && r.s.st === "open" && r.slot !== "call");
+  if (!due.length) return "";
+  const onRoute = r => ((S.routeFor(r.driverId, date) || {}).shopIds || []).includes(r.shopId);
+  return `<div class="card pend"><div class="card-h"><b>${t("Return visits due on this day")} <span class="count warn">${due.length}</span></b>${due.some(r => !onRoute(r)) ? `<button class="btn primary sm" data-act="revaddall">${t("Add all to routes")}</button>` : ""}</div>
+    <p class="muted small">${t("Booked by drivers when the owner was not there. Confirm by adding them to the routes.")}</p>
+    ${due.map(r => { const s = S.get("shops", r.shopId) || {}; return `<div class="prow"><div><b>${esc(s.name || "?")}</b><small>${revWhen(r)} · ${esc((S.get("drivers", r.driverId) || {}).name || "?")}${r.attempts > 1 ? " · " + t("attempt {n}", { n: r.attempts }) : ""}</small></div>
+      <div class="btns">${onRoute(r) ? `<small class="ok">✓ ${t("on the route")}</small>` : `<button class="btn sm" data-act="revadd" data-id="${esc(r.id)}">${t("Add to route")}</button>`}</div></div>`; }).join("")}</div>`;
+}
+function addRevisitToRoute(r) { if (!S.get("drivers", r.driverId)) return; saveRoute(r.driverId, x => { x.shopIds = [...new Set([...x.shopIds, r.shopId])]; }); }
+
 /* ---------- ACTIONS ---------- */
-const VIEWS = { staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, history: historyView, myroute: myRouteView };
+const VIEWS = { store: storeView, fuel: fuelView, staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, history: historyView, myroute: myRouteView };
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;
@@ -1009,7 +1380,8 @@ document.addEventListener("click", async e => {
     case "zoneall": { const ids = S.all("shops").filter(active).filter(s => s.zone === b.dataset.z).map(s => s.id); saveRoute(b.dataset.d, r => { const all = ids.every(x => r.shopIds.includes(x)); r.shopIds = all ? r.shopIds.filter(x => !ids.includes(x)) : [...new Set([...r.shopIds, ...ids])]; }); break; }
     case "copyroutes": { const prev = new Date(date); prev.setDate(prev.getDate() - 1); const pd = prev.toISOString().slice(0, 10);
       const rs = S.all("routes").filter(r => r.date === pd); if (!rs.length) return toast(t("No routes on {d}", { d: pd }));
-      rs.forEach(r => { if (!S.routeFor(r.driverId, date)) S.upsert("routes", { date, driverId: r.driverId, vehicleId: r.vehicleId, shopIds: [...(r.shopIds || [])] }); }); toast(t("Routes copied from {d}", { d: pd })); break; }
+      rs.forEach(r => { if (!S.routeFor(r.driverId, date)) S.upsert("routes", { date, driverId: r.driverId, vehicleId: r.vehicleId, shopIds: [...(r.shopIds || [])] }); });
+      revs().filter(r => r.date === date && r.s.st === "open" && r.slot !== "call").forEach(addRevisitToRoute); toast(t("Routes copied from {d}", { d: pd })); break; }
     case "csv": exportCSV(); break;
     case "backup": download("msg-route-backup-" + S.today() + ".json", S.exportJSON(), "application/json"); break;
     case "clear": confirmBox(t("Remove all sample shops, drivers, vehicles and visits?"), () => { S.clearSample(); toast(t("Data cleared")); }); break;
@@ -1025,7 +1397,9 @@ document.addEventListener("click", async e => {
     case "histload": HIST = null; loadHistory(200); historyView(); break;
     case "histmore": loadHistory(histN + 200); break;
     case "delcash": if (confirm(t("Delete this cash entry?"))) { S.remove("handovers", id); VIEWS[view](); } break;
-    case "pbok": { const s = S.get("shops", id), pb = s.proposedBalance, b = { ...bal(s) }; b[pb.currency] = (Number(b[pb.currency]) || 0) + Number(pb.amount); S.upsert("shops", { id, balance: b, proposedBalance: null }); toast(t("Balance confirmed")); break; }
+    case "pbok": { const s = S.get("shops", id), pb = s.proposedBalance, b = { ...bal(s) }, r = pb.rate || (curRate() || {}).rate;
+      if (pb.currency === "SLSH" && !r) return toast(t("No exchange rate set. Set it on the Today page first."));
+      b.USD = Math.round(((Number(b.USD) || 0) + usd(pb.amount, pb.currency, r)) * 100) / 100; S.upsert("shops", { id, balance: b, proposedBalance: null }); toast(t("Balance confirmed")); break; }
     case "pbno": S.upsert("shops", { id, proposedBalance: null }); toast(t("Balance rejected")); break;
     case "approve": approveForm(S.get("shops", id)); break;
     case "reject": confirmBox(t("Reject this shop? It will be removed from the list."), () => { S.upsert("shops", { id, status: "rejected" }); toast(t("Shop rejected")); }); break;
@@ -1047,12 +1421,35 @@ document.addEventListener("click", async e => {
     case "devok": confirmBox(t("Approve this phone? The driver's old phone will stop working."), () => S.device.approve(id).then(() => toast(t("Phone approved")))); break;
     case "devno": confirmBox(t("Reject this phone?"), () => S.device.reject(id).then(() => toast(t("Phone rejected")))); break;
     case "locsettings": await Track.fix(); break;
+    case "setrate": rateForm(); break;
+    case "additem": itemForm(); break;
+    case "edititem": itemForm(S.get("items", id)); break;
+    case "stockin": stockInForm(); break;
+    case "stockcount": stockCountForm(); break;
+    case "loadnew": loadForm(null); break;
+    case "loadapprove": loadForm(S.get("loads", id)); break;
+    case "loadissue": issueForm(S.get("loads", id)); break;
+    case "loadreturn": returnForm(S.get("loads", id)); break;
+    case "loadreq": loadRequestForm(); break;
+    case "loadgot": S.upsert("loads", { id, status: "received", receivedAt: Date.now() }); toast(t("Thank you – confirmed")); break;
+    case "voucher": voucherForm(); break;
+    case "odo": odoForm(b.dataset.k); break;
+    case "fill": fillForm(S.get("vouchers", id)); break;
+    case "revadd": addRevisitToRoute(S.get("revisits", id)); toast(t("Added to the route")); break;
+    case "revaddall": revs().filter(r => r.date === date && r.s.st === "open" && r.slot !== "call").forEach(addRevisitToRoute); toast(t("Added to the routes")); break;
+    case "revcancel": confirmBox(t("Cancel this return visit?"), () => S.upsert("revisits", { id, status: "cancelled", cancelledBy: user.name, cancelledAt: Date.now() })); break;
   }
 });
 document.addEventListener("change", e => { const r = e.target.closest(".rolesel"); if (r) S.setUserRole(r.dataset.id, r.value).then(() => toast(t("Role updated")));
   const c = e.target.closest(".repchk"); if (c) S.setUserReport(c.dataset.id, c.checked).then(() => toast(c.checked ? t("Will receive the daily report") : t("Daily report stopped"))); });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+/* ---------- PHONE TABLES: each value shows its column name ---------- */
+new MutationObserver(() => document.querySelectorAll("#main table.stack").forEach(tb => {
+  const hs = [...tb.querySelectorAll("thead th")].map(h => h.textContent.trim());
+  tb.querySelectorAll("tbody tr").forEach(tr => [...tr.children].forEach((td, i) => { if (i && hs[i] && !td.dataset.l && !td.hasAttribute("colspan")) td.dataset.l = hs[i]; }));
+})).observe(document.getElementById("main"), { childList: true, subtree: true });
 
 /* ---------- BOOT ---------- */
 renderLogin();

@@ -120,10 +120,119 @@
     const owedAll = {}; CUR.forEach(c => owedAll[c] = sum(active, s => (s.balance || {})[c]));
     const owing = active.filter(s => CUR.some(c => +(s.balance || {})[c] > 0)).sort((a, b) => ((b.balance || {}).USD || 0) - ((a.balance || {}).USD || 0));
     const collected = byCur(visits, "collected"), handed = byCur(hand, "amount"), withDrivers = {}; CUR.forEach(c => withDrivers[c] = collected[c] - handed[c]);
-    return { from, to, visits, routes, hand, fixes, planned, visitedPlanned, missed, perDriver, trend, zones, owedAll, owing, shopsById, drvById,
+    const routeKm = {}; perDriver.forEach(p => { if (p.route) routeKm[p.x.id + "|" + from] = p.route.km; });
+    const R0 = { from, to, visits, routes, hand, fixes, planned, visitedPlanned, missed, perDriver, trend, zones, owedAll, owing, shopsById, drvById,
       sale: byCur(visits, "sale"), collected, handed, withDrivers, cartons: sum(visits, v => v.cartons),
       flagged: visits.filter(v => v.flagged), unplanned: visits.filter(v => v.unplanned),
-      pending: (d.shops || []).filter(s => s.status === "pending"), proposed: (d.shops || []).filter(s => s.proposedBalance) };
+      pending: (d.shops || []).filter(s => s.status === "pending"), proposed: (d.shops || []).filter(s => s.proposedBalance), routeKm };
+    R0.ops = ops(d, R0);
+    return R0;
+  }
+
+
+  /* ---------- store, fuel, no-sale reasons, return visits, exchange rate ---------- */
+  const REASON = { owner: "Owner not available", closed: "Shop closed", stock: "Has enough stock", refused: "Not interested", other: "Other" };
+  const SLOT = { time: "at a set time", morning: "in the morning", afternoon: "in the afternoon", call: "owner will call" };
+  const addQ = (o, lines, k) => (lines || []).forEach(l => { o[l.id] = (o[l.id] || 0) + (+l[k || "qty"] || 0); });
+  const addM = (o, m, sign) => Object.entries(m || {}).forEach(([id, q]) => { o[id] = (o[id] || 0) + (sign || 1) * (+q || 0); });
+  // a return visit is closed by any later visit to the shop, or cancelled by the office
+  function revState(r, visits, today) {
+    const after = (visits || []).filter(v => !v.void && v.shopId === r.shopId && v.id !== r.visitId && (v.date > r.fromDate || (v.date === r.fromDate && (v.time || "") > (r.fromTime || ""))))
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+    if (r.status === "cancelled") return { st: "cancelled" };
+    if (after) return { st: after.kind === "no-sale" ? "tried" : "done", v: after };
+    if (r.slot === "call") return { st: "waiting" };
+    return { st: r.date < today ? "missed" : "open" };
+  }
+  // fuel: km per litre between fill-ups for each vehicle, odometer against GPS distance, and the warning signs of misuse
+  function fuel(d) {
+    const from = d.from, to = d.to, odo = (d.odo || []).slice().sort((a, b) => a.at - b.at), vou = d.vouchers || [];
+    const routeKm = d.routeKm || {};
+    return (d.vehicles || []).map(v => {
+      const rd = odo.filter(o => o.vehicleId === v.id), inP = rd.filter(o => o.date >= from && o.date <= to);
+      const flags = [];
+      for (let i = 1; i < rd.length; i++) if (+rd[i].km < +rd[i - 1].km && rd[i].date >= from && rd[i].date <= to) flags.push(`Odometer went backwards on ${rd[i].date}: ${rd[i - 1].km} → ${rd[i].km} km`);
+      // overnight use: next morning's start reading is higher than the evening's end reading
+      for (let i = 1; i < rd.length; i++) { const a = rd[i - 1], b = rd[i]; if (a.kind === "end" && b.kind === "start" && b.date > a.date && b.date >= from && b.date <= to && +b.km - +a.km > 2) flags.push(`${Math.round(+b.km - +a.km)} km driven after hours (end ${a.date} ${a.km} km → start ${b.date} ${b.km} km)`); }
+      const fills = rd.filter(o => o.kind === "fuel").map(o => {
+        const prev = rd.filter(x => x.kind === "fuel" && x.at < o.at).pop();
+        const kmSince = prev ? +o.km - +prev.km : null;
+        return { ...o, kmSince, kmL: prev && +o.litres > 0 && kmSince > 0 ? Math.round(kmSince / +o.litres * 10) / 10 : null, voucher: vou.find(x => x.id === o.voucherId) };
+      });
+      const withKmL = fills.filter(f => f.kmL), avg = withKmL.length >= 3 ? Math.round(sum(withKmL, f => f.kmL) / withKmL.length * 10) / 10 : null;
+      const fillsP = fills.filter(f => f.date >= from && f.date <= to);
+      fillsP.forEach(f => {
+        if (f.voucher && +f.litres > +f.voucher.litres + 0.5) flags.push(`Fill-up on ${f.date} was ${f.litres} L, more than the voucher's ${f.voucher.litres} L (voucher ${f.voucher.no || ""})`);
+        if (avg && f.kmL && f.kmL < avg * 0.75) flags.push(`Low fuel economy on ${f.date}: ${f.kmL} km/L against this vehicle's usual ${avg} km/L – possible fuel misuse`);
+      });
+      const vouP = vou.filter(x => x.vehicleId === v.id && x.date >= from && x.date <= to);
+      vouP.filter(x => x.status !== "filled" && x.date < to).forEach(x => flags.push(`Voucher ${x.no || ""} (${x.litres} L, ${x.date}) not confirmed by the driver`));
+      // odometer against GPS, day by day
+      const days = {}; inP.forEach(o => { (days[o.date] = days[o.date] || []).push(o); });
+      const daily = Object.entries(days).map(([day, l]) => { const ks = l.map(o => +o.km); const st = l.find(o => o.kind === "start"), en = l.filter(o => o.kind === "end").pop();
+        const km = st && en ? Math.round(+en.km - +st.km) : null, drv = (l.find(o => o.driverId) || {}).driverId, gps = routeKm[drv + "|" + day];
+        if (km != null && gps != null && Math.max(km, gps) > 5 && Math.abs(km - gps) > Math.max(5, 0.25 * Math.max(km, gps))) flags.push(`${day}: odometer shows ${km} km but GPS tracking shows ${gps} km`);
+        return { day, km, gps, driverId: drv, missing: !st ? "start" : !en ? "end" : "" }; });
+      const ks = inP.map(o => +o.km), kmOdo = ks.length > 1 ? Math.round(Math.max(...ks) - Math.min(...ks)) : 0;
+      const litres = Math.round(sum(fillsP, f => f.litres) * 10) / 10, kmLp = sum(fillsP.filter(f => f.kmL), f => f.kmSince), lP = sum(fillsP.filter(f => f.kmL), f => f.litres);
+      return { v, kmOdo, litres, kmL: lP ? Math.round(kmLp / lP * 10) / 10 : null, avg, fills: fillsP, vouchers: vouP, daily, flags, last: rd[rd.length - 1] || null };
+    }).filter(x => x.kmOdo || x.litres || x.vouchers.length || x.daily.length || x.flags.length);
+  }
+  // store: what each driver took, sold and brought back, item by item
+  function stockOf(d) {
+    const items = (d.items || []), byId = {}; items.forEach(i => byId[i.id] = i);
+    const loads = (d.loads || []).filter(l => l.date >= d.from && l.date <= d.to && (!d.driverId || l.driverId === d.driverId));
+    const vs = (d.visits || []).filter(v => !v.void && v.date >= d.from && v.date <= d.to);
+    const per = {};
+    loads.forEach(l => { const k = l.driverId + "|" + l.date, p = per[k] || (per[k] = { driverId: l.driverId, date: l.date, issued: {}, returned: {}, sold: {}, loads: [], open: false });
+      p.loads.push(l); if (l.issued) addM(p.issued, l.issued); if (l.returned) addM(p.returned, l.returned); if (["issued", "received"].includes(l.status)) p.open = true; });
+    Object.values(per).forEach(p => { vs.filter(v => v.driverId === p.driverId && v.date === p.date).forEach(v => addQ(p.sold, v.lines));
+      p.rows = [...new Set([...Object.keys(p.issued), ...Object.keys(p.sold), ...Object.keys(p.returned)])].map(id => {
+        const iss = p.issued[id] || 0, sold = p.sold[id] || 0, ret = p.returned[id] || 0;
+        return { id, item: byId[id] || { name: "?" }, iss, sold, ret, diff: p.open ? null : iss - sold - ret };
+      });
+      p.short = p.rows.filter(r => r.diff != null && r.diff !== 0); });
+    const movements = (d.stock || []).filter(m => m.date >= d.from && m.date <= d.to).sort((a, b) => a.at - b.at);
+    const low = items.filter(i => i.active !== false && i.low != null && i.low !== "" && (+i.stock || 0) <= +i.low);
+    return { items, byId, per: Object.values(per).sort((a, b) => (a.date + a.driverId).localeCompare(b.date + b.driverId)), loads, movements, low };
+  }
+  function ops(d, R) {
+    const today = d.today || d.to, visits = d.visits || [];
+    const nos = R.visits.filter(v => v.kind === "no-sale"), reasons = {};
+    nos.forEach(v => { const k = v.reason || "unknown"; reasons[k] = (reasons[k] || 0) + 1; });
+    const revs = (d.revisits || []).map(r => ({ ...r, s: revState(r, visits, today) }));
+    const booked = revs.filter(r => r.date > d.to && r.s.st === "open" || r.slot === "call" && r.s.st === "waiting");
+    const missed = revs.filter(r => r.s.st === "missed" && r.date >= d.from && r.date <= d.to);
+    const callOwner = revs.filter(r => r.callOwner && ["open", "missed", "waiting"].includes(r.s.st));
+    const rates = (d.rates || []).slice().sort((a, b) => b.at - a.at), rate = rates[0] || null;
+    const ratesP = rates.filter(r => r.date >= d.from && r.date <= d.to);
+    const away = R.visits.filter(v => v.ownerAway);
+    return { nos, reasons, booked, missed, callOwner, rate, ratesP, away, st: stockOf(d), fu: fuel({ ...d, routeKm: R.routeKm }) };
+  }
+  const qtyTxt = (m, byId) => Object.entries(Array.isArray(m) ? Object.fromEntries(m.map(x => [x.id, x.qty])) : m || {}).filter(([, q]) => +q).map(([id, q]) => `${q} × ${(byId[id] || { name: "?" }).name}`).join(", ") || "—";
+  function opsPage(d, R, title) {
+    const O = R.ops, st = O.st;
+    if (!O.nos.length && !O.booked.length && !O.missed.length && !st.per.length && !st.movements.length && !O.fu.length && !st.low.length && !O.ratesP.length && !O.away.length) return "";
+    const drv = id => esc((R.drvById[id] || {}).name || "?"), shop = id => esc((R.shopsById[id] || {}).name || "?"), who = m => `${esc(m.by || "?")}${m.override ? " <span class=\"tag\">office override</span>" : ""}`;
+    const tbl = (head, rows, empty) => rows.length ? `<table class="tight"><tr>${head.map(h => `<th${h[0] === "#" ? ' class="n"' : ""}>${h.replace(/^#/, "")}</th>`).join("")}</tr>${rows.join("")}</table>` : `<p class="muted">${empty || "None."}</p>`;
+    return `<div class="pg brk">${header(d, title)}
+      <h2>Exchange rate</h2><p>${O.rate ? `1 USD = <b>${(+O.rate.rate).toLocaleString("en")} SLSH</b>, set by ${esc(O.rate.by)} on ${esc(fmtDay(O.rate.date, { day: "numeric", month: "short", year: "numeric" }))}${O.rate.note ? ` (${esc(O.rate.note)})` : ""}. Shilling amounts are converted to USD at the rate in force when they were recorded; each record keeps its own rate.` : "No exchange rate set."}
+        ${O.ratesP.length > 1 ? `<br><span class="muted">Rate changes this period: ${O.ratesP.map(r => `${(+r.rate).toLocaleString("en")} by ${esc(r.by)} (${esc(fmtDay(r.date))})`).join(" · ")}</span>` : ""}</p>
+      <h2>Store and van stock</h2>
+      ${tbl(["Date", "Driver", "Item", "#Taken", "#Sold", "#Returned", "#Difference", "Issued by · received back by"], st.per.flatMap(p => p.rows.map((r, i) => `<tr><td>${i ? "" : esc(fmtDay(p.date, { weekday: "short", day: "numeric" }))}</td><td>${i ? "" : drv(p.driverId)}</td><td>${esc(r.item.name)}</td><td class="n">${r.iss}</td><td class="n">${r.sold}</td><td class="n">${r.ret}</td>
+        <td class="n ${r.diff ? "neg" : ""}">${r.diff == null ? '<span class="muted">not returned yet</span>' : r.diff > 0 ? r.diff + " missing" : r.diff < 0 ? -r.diff + " extra" : "0 ✓"}</td><td>${i ? "" : p.loads.map(l => `${l.issuedBy ? esc(l.issuedBy) + (l.issueOverride ? " (office override)" : "") : "not issued"} · ${l.returnedBy ? esc(l.returnedBy) + (l.returnOverride ? " (office override)" : "") : "—"}${l.approvedBy ? `<br><span class="muted">approved by ${esc(l.approvedBy)}</span>` : ""}`).join("<br>")}</td></tr>`)), "No loads taken from the store in this period.")}
+      ${st.movements.length ? `<h3>Stock in and stock counts</h3>${tbl(["Date", "Type", "Items", "By", "Note"], st.movements.map(m => `<tr><td>${esc(fmtDay(m.date))}</td><td>${m.type === "in" ? "Stock in" : "Stock count"}</td><td>${esc(m.type === "in" ? qtyTxt(m.lines, st.byId) : Object.entries(m.counted || {}).map(([id, q]) => `${(st.byId[id] || {}).name || "?"} ${q} (was ${(m.before || {})[id] ?? "?"})`).join(", "))}</td><td>${who(m)}</td><td>${esc(m.note || m.reason || "")}</td></tr>`))}` : ""}
+      <h3>In the store now${st.low.length ? ` · <span class="neg">${st.low.length} low</span>` : ""}</h3>${tbl(["Item", "Unit", "#Price", "#On hand"], st.items.filter(i => i.active !== false).map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.unit || "")}</td><td class="n">${money(i.price, "USD")}</td><td class="n ${st.low.includes(i) ? "neg" : ""}">${+i.stock || 0}${st.low.includes(i) ? " · low" : ""}</td></tr>`), "No items set up yet.")}
+      <h2>Fuel and odometer</h2>
+      ${tbl(["Vehicle", "#Km (odometer)", "#Litres filled", "#Km per litre", "#Usual km/L", "Warnings"], O.fu.map(f => `<tr><td><b>${esc(f.v.plate)}</b></td><td class="n">${f.kmOdo}</td><td class="n">${f.litres}</td><td class="n">${f.kmL ?? "—"}</td><td class="n">${f.avg ?? "—"}</td><td>${f.flags.length ? f.flags.map(x => `<span class="neg">⚑ ${esc(x)}</span>`).join("<br>") : '<span class="muted">none</span>'}${f.daily.filter(x => x.missing).map(x => `<br><span class="muted">${esc(x.day)}: no ${x.missing} reading</span>`).join("")}</td></tr>`), "No fuel vouchers or odometer readings in this period.")}
+      <h2>Visits with no sale (${O.nos.length})</h2>
+      ${O.nos.length ? `<p>${Object.entries(O.reasons).map(([k, n]) => `${esc(REASON[k] || "No reason given")}: <b>${n}</b>`).join(" · ")}</p>` : '<p class="muted">None.</p>'}
+      ${O.away.length ? `<h3>Goods or cash received by someone other than the owner (${O.away.length})</h3>${tbl(["Date", "Shop", "Driver", "Received by", "#Value", "#Cash"], O.away.map(v => `<tr><td>${esc(fmtDay(v.date))} ${esc(v.time || "")}</td><td>${shop(v.shopId)}</td><td>${drv(v.driverId)}</td><td><b>${esc(v.receivedBy || "?")}</b></td><td class="n">${money(v.sale, "USD")}</td><td class="n">${money(v.collected, "USD")}</td></tr>`))}` : ""}
+      <h2>Return visits</h2>
+      <h3>Booked for later (${O.booked.length})</h3>${tbl(["Shop", "When", "Booked by", "Attempts"], O.booked.map(r => `<tr><td><b>${shop(r.shopId)}</b></td><td>${r.slot === "call" ? "Owner will call" : esc(fmtDay(r.date, { weekday: "short", day: "numeric", month: "short" })) + " " + esc(r.slot === "time" ? r.time || "" : SLOT[r.slot] || "")}</td><td>${drv(r.driverId)}</td><td class="n">${r.attempts || 1}</td></tr>`))}
+      <h3>Missed (${O.missed.length})</h3>${tbl(["Shop", "Was due", "Booked by"], O.missed.map(r => `<tr><td><b>${shop(r.shopId)}</b></td><td class="neg">${esc(fmtDay(r.date, { weekday: "short", day: "numeric" }))} ${esc(r.time || SLOT[r.slot] || "")}</td><td>${drv(r.driverId)}</td></tr>`))}
+      ${O.callOwner.length ? `<h3 class="neg">Office to call the owner (${O.callOwner.length})</h3>${tbl(["Shop", "Phone", "Failed attempts"], O.callOwner.map(r => `<tr><td><b>${shop(r.shopId)}</b></td><td>${esc((R.shopsById[r.shopId] || {}).phone || "—")}</td><td class="n">${r.attempts || 3}</td></tr>`))}` : ""}
+      ${footer(d)}</div>`;
   }
 
   // plain-language status for each driver and the whole team
@@ -150,6 +259,11 @@
     const fx = (R.fixes || []).filter(v => v.driverId === p.x.id);
     if (fx.length) warn.push(`${fx.length} visit${fx.length > 1 ? "s" : ""} corrected or cancelled by the office`);
     if (p.track === "No tracking" && p.n) warn.push("no location tracking received");
+    const O = R.ops || {};
+    ((O.st || {}).per || []).filter(x => x.driverId === p.x.id).forEach(x => { x.short.forEach(r => warn.push(`${r.diff > 0 ? r.diff + " missing" : -r.diff + " extra"}: ${r.item.name} (took ${r.iss}, sold ${r.sold}, returned ${r.ret}) on ${x.date}`)); if (x.open && x.date < (d.today || R.to)) warn.push(`load of ${x.date} not yet returned to the store`); });
+    (O.fu || []).forEach(f => f.daily.filter(x => x.driverId === p.x.id && x.missing).forEach(x => out.push(`No ${x.missing}-of-day odometer reading for ${f.v.plate} on ${x.day}.`)));
+    const nosD = (O.nos || []).filter(v => v.driverId === p.x.id); if (nosD.length) out.push(`${nosD.length} visit${nosD.length > 1 ? "s" : ""} with no sale (${[...new Set(nosD.map(v => (REASON[v.reason] || "no reason").toLowerCase()))].join(", ")}).`);
+    const misR = (O.missed || []).filter(r => r.driverId === p.x.id); if (misR.length) warn.push(`${misR.length} booked return visit${misR.length > 1 ? "s" : ""} missed`);
     const owe = CUR.filter(c => p.diff[c] > 0.009), over = CUR.filter(c => p.diff[c] < -0.009);
     const colT = curTxt(p.col);
     if (!CUR.some(c => p.col[c])) out.push("No cash collected.");
@@ -293,6 +407,7 @@
           <td>${v.void ? '<span class="neg">Cancelled</span>' : `Sale ${money(b.sale, v.currency)} → ${money(v.sale, v.currency)}<br>Cash ${money(b.collected, v.currency)} → ${money(v.collected, v.currency)}${(+b.cartons || 0) !== (+v.cartons || 0) ? `<br>Cartons ${b.cartons || 0} → ${v.cartons || 0}` : ""}`}</td><td>${esc(e.reason || v.reason || "")}<br><span class="muted">${esc(e.by || "")}</span></td></tr>`; }).join("")}</table>` : ""}
       <h2>Waiting for office action (${R.pending.length + R.proposed.length})</h2>${list([...R.pending.map(s => `<tr><td>New shop</td><td><b>${esc(s.name)}</b></td><td>added by ${esc((R.drvById[s.addedBy] || {}).name || "?")}</td></tr>`), ...R.proposed.map(s => `<tr><td>Opening balance</td><td><b>${esc(s.name)}</b> ${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))}</td><td>entered by ${esc((R.drvById[s.proposedBalance.by] || {}).name || "?")}</td></tr>`)])}
       ${footer(d)}</div>
+    ${opsPage(d, R, title)}
     ${(() => { const ds = R.perDriver.filter(p => p.n || p.planned || p.route); return ds.length ? ds.map((p, i) => driverSheet(d, R, p, true, i === ds.length - 1) + (p.route && R.from === R.to ? routePage(d, R, p) : "")).join("") : `<div class="pg brk">${header(d, title)}${legend()}${footer(d)}</div>`; })()}`;
     return { css: CSS, stats: R, html: `<div class="rpt">${main}</div>` };
   }
@@ -320,13 +435,15 @@
       <h3 style="margin:18px 0 6px;font-size:14px">Drivers and cash</h3><table width="100%" cellspacing="0"><tr>${th("Driver")}${th("Visited")}${th("Cartons")}${th("Collected")}${th("Handed in")}${th("Difference")}</tr>
         ${R.perDriver.map(p => "<tr>" + td(`<b>${esc(p.x.name)}</b>${p.gaps.length ? `<br><span style="color:${RED};font-size:11px">location gaps ${esc(p.gaps.join(", "))}</span>` : ""}`) + td(`${p.done}/${p.planned}`) + td(p.ctn) + td(esc(curTxt(p.col))) + td(esc(curTxt(p.handed))) + td(CUR.filter(c => p.diff[c]).map(c => money(p.diff[c], c)).join(" + ") || "0", CUR.some(c => p.diff[c] > 0) ? `color:${RED};font-weight:700` : `color:${OK}`) + "</tr>").join("") || `<tr>${td("No driver activity.")}</tr>`}</table>
       <p style="font-size:13px;margin:14px 0 0">Planned shops not visited: <b>${R.missed.length}</b> · Waiting for office approval: <b>${R.pending.length + R.proposed.length}</b></p>
+      ${(O => { const sh = O.st.per.reduce((a, x) => a + x.short.length, 0), ff = O.fu.reduce((a, f) => a + f.flags.length, 0);
+        return `<p style="font-size:13px;margin:6px 0 0">Store: <b style="color:${sh ? RED : INK}">${sh} stock difference${sh === 1 ? "" : "s"}</b>${O.st.low.length ? ` · <b style="color:${RED}">${O.st.low.length} item(s) low in the store</b>` : ""} · Fuel warnings: <b style="color:${ff ? RED : INK}">${ff}</b> · No-sale visits: <b>${O.nos.length}</b> · Return visits booked: <b>${O.booked.length}</b>${O.missed.length ? `, missed: <b style="color:${RED}">${O.missed.length}</b>` : ""}${O.callOwner.length ? ` · Owners to call: <b style="color:${RED}">${O.callOwner.length}</b>` : ""}${O.rate ? ` · Rate: 1 USD = ${(+O.rate.rate).toLocaleString("en")} SLSH` : ""}</p>`; })(R.ops)}
       <p style="margin-top:22px;font-size:12px;color:${MUTE};border-top:1px solid ${LINE};padding-top:8px">Open the system: <a href="${esc(d.appUrl || "https://msg-route-fleet.web.app")}" style="color:${RED}">${esc((d.appUrl || "https://msg-route-fleet.web.app").replace("https://", ""))}</a> · MSG Group of Companies · automatic report</p></div>`;
     const q = quiet(d, R);
     const subject = `MSG ${title}${d.updateNote ? " (updated, final)" : ""} – ${rangeTxt(R.from, R.to)}: ` + (q ? `no activity recorded${q.setup ? " (onboarding pending)" : ""}` : `${R.visitedPlanned}/${R.planned} shops, collected ${curTxt(R.collected)}`);
     return { html, subject, stats: R };
   }
 
-  const api = { build, email, period, addDays, rangeTxt, TITLE };
+  const api = { build, email, period, addDays, rangeTxt, TITLE, fuel, stockOf, revState, REASON, SLOT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.MSGReport = api;
 })(typeof window !== "undefined" ? window : globalThis);

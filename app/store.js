@@ -4,7 +4,8 @@
 //   cloud – Firebase Auth + Firestore (shared live data, secure logins, offline cache)
 (function () {
   const C = window.MSG_CONFIG;
-  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers"];
+  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers", "items", "stock", "loads", "vouchers", "odo", "revisits", "rates"];
+  const NEWC = ["items", "stock", "loads", "vouchers", "odo", "revisits", "rates"];
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const listeners = [];
@@ -34,6 +35,9 @@
     const t = today();
     return {
       vehicles: v, drivers: d, shops: s, sample: true,
+      items: [{ id: "i1", name: "Biscuits (carton)", unit: "carton", price: 12, low: 20, stock: 120, active: true }, { id: "i2", name: "Juice (box)", unit: "box", price: 8, low: 15, stock: 60, active: true },
+        { id: "i3", name: "Cooking oil (carton)", unit: "carton", price: 25, low: 10, stock: 40, active: true }],
+      rates: [{ id: "rt1", rate: 8500, note: "Opening rate", by: "Office admin", at: Date.now() - 3 * 864e5, date: today(), label: "1 USD = 8,500 SLSH" }],
       routes: [{ id: "r1", date: t, driverId: "d1", vehicleId: "v1", shopIds: ["s1", "s2", "s3", "s4"] }, { id: "r2", date: t, driverId: "d2", vehicleId: "v2", shopIds: ["s5", "s6", "s7", "s8"] }],
       visits: [{ id: "x1", date: t, time: "08:42", driverId: "d1", shopId: "s1", lat: 9.5613, lng: 44.0662, dist: 14, flagged: false, kind: "sale", sale: 85, collected: 85, currency: "USD", note: "" },
         { id: "x2", date: t, time: "09:15", driverId: "d2", shopId: "s5", lat: 9.5549, lng: 44.0490, dist: 25, flagged: false, kind: "delivery", sale: 140, collected: 100, currency: "USD", note: "Balance next visit" }],
@@ -43,8 +47,8 @@
   }
 
   // change history: who changed shops, cash, drivers, vehicles and logins, and when
-  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name", visits: "shopName" };
-  const AUDIT_SKIP = ["id", "lastVisit", "locAt", "locBy", "infoBy", "lat", "lng"];
+  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name", visits: "shopName", items: "name", rates: "label", vouchers: "label", loads: "label", stock: "label" };
+  const AUDIT_SKIP = ["id", "lastVisit", "locAt", "locBy", "infoBy", "lat", "lng", "label", "stock"];
   const short = v => v == null ? "" : (typeof v === "object" ? JSON.stringify(v, Object.keys(v).sort()) : String(v)).slice(0, 120);
   function auditEntry(col, id, action, before, after, who, drivers) {
     if (!(col in AUDITED) || !who) return null;
@@ -88,6 +92,7 @@
     save();
     return Object.assign(base(() => db), {
       mode: "demo",
+      me: () => "demo",
       ready: () => Promise.resolve(),
       upsert(col, obj) { if (!obj.id) obj.id = uid(); const i = db[col].findIndex(x => x.id === obj.id);
         log(col, obj.id, i >= 0 ? "update" : "create", i >= 0 ? { ...db[col][i] } : null, obj);
@@ -103,15 +108,20 @@
         nv.edits = [...(v.edits || []), { at: Date.now(), by: who, reason: upd.reason, before: { sale: v.sale, collected: v.collected, cartons: v.cartons, kind: v.kind } }];
         Object.assign(v, nv); const s = db.shops.find(x => x.id === v.shopId); if (s) s.balance[v.currency] = (s.balance[v.currency] || 0) + after - before; changed(); return Promise.resolve(); },
       confirmHandover(id, f) { const h = db.handovers.find(x => x.id === id); if (h) Object.assign(h, f); changed(); return Promise.resolve(); },
+      // a store movement (stock in, load issued, goods returned, count): saves the record and moves each item's stock on hand
+      stockMove(col, rec, deltas) { if (!rec.id) rec.id = uid(); const i = db[col].findIndex(x => x.id === rec.id);
+        log(col, rec.id, i >= 0 ? "update" : "create", i >= 0 ? { ...db[col][i] } : null, rec);
+        if (i >= 0) db[col][i] = { ...db[col][i], ...rec }; else db[col].push(rec);
+        Object.entries(deltas || {}).forEach(([id, n]) => { const it = db.items.find(x => x.id === id); if (it) it.stock = (+it.stock || 0) + n; }); changed(); return Promise.resolve(rec); },
       savePhoto(id, rec) { photos[id] = rec; return Promise.resolve(); },
       getPhoto: id => Promise.resolve(photos[id] || null),
       addTrackPoint(p) { db.tracks = (db.tracks || []).filter(x => x.date === today()); p.id = uid(); db.tracks.push(p); changed(); },
       trackDay: (driverId, date) => Promise.resolve((db.tracks || []).filter(x => x.driverId === driverId && x.date === date)),
       setPositionStatus(driverId, f) { const x = db.positions.find(p => p.driverId === driverId); if (x) Object.assign(x, f); else db.positions.push({ id: driverId, driverId, at: Date.now(), ...f }); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
-      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], sample: false }; changed(); },
+      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], sample: false }; changed(); },
       resetDemo() { db = seed(); changed(); },
-      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], handovers: [], ...d, sample: false }; changed(); return Promise.resolve(); },
+      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], ...d, sample: false }; changed(); return Promise.resolve(); },
       isSample: () => !!db.sample,
       // demo "login": pick a role from a list
       signIn: who => Promise.resolve(who === "admin" ? { role: "admin", name: "Office admin" } : { role: "driver", driverId: who, name: (db.drivers.find(d => d.id === who) || {}).name }),
@@ -128,7 +138,7 @@
     const app = firebase.initializeApp(C.FIREBASE);
     const fs = firebase.firestore(), auth = firebase.auth();
     fs.enablePersistence({ synchronizeTabs: true }).catch(() => {}); // offline cache for weak networks
-    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [] };
+    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [] };
     let unsubs = [], profile = null, readyRes;
     const readyP = new Promise(r => readyRes = r);
     const admins = (C.ADMIN_EMAILS || []).map(e => e.toLowerCase());
@@ -140,19 +150,19 @@
     function subscribe() {
       unsubs.forEach(u => u()); unsubs = [];
       const c = n => fs.collection(n);
-      ["shops", "drivers", "vehicles"].forEach(n => listen(n, c(n)));
-      if (profile.role !== "driver") {
+      const from = new Date(Date.now() - (C.HISTORY_DAYS || 120) * 864e5).toISOString().slice(0, 10);
+      ["shops", "drivers", "vehicles", "items", "rates"].forEach(n => listen(n, c(n)));
+      if (profile.role === "store") {
+        listen("loads", c("loads").where("date", ">=", from));
+        listen("stock", c("stock").where("date", ">=", from));
+        listen("visits", c("visits").where("date", ">=", new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)));
+      } else if (profile.role !== "driver") {
         if (profile.role === "admin") { listen("users", c("users")); listen("devices", c("devices")); }
-        const from = new Date(Date.now() - (C.HISTORY_DAYS || 120) * 864e5).toISOString().slice(0, 10);
-        listen("routes", c("routes").where("date", ">=", from));
-        listen("visits", c("visits").where("date", ">=", from));
-        listen("handovers", c("handovers").where("date", ">=", from));
+        ["routes", "visits", "handovers", "loads", "stock", "vouchers", "odo", "revisits"].forEach(n => listen(n, c(n).where("date", ">=", from)));
         listen("positions", c("positions"));
         listen("tracks", c("tracks").where("date", "==", today()));
       } else {
-        listen("routes", c("routes").where("driverId", "==", profile.driverId));
-        listen("visits", c("visits").where("driverId", "==", profile.driverId));
-        listen("handovers", c("handovers").where("driverId", "==", profile.driverId));
+        ["routes", "visits", "handovers", "loads", "vouchers", "odo", "revisits"].forEach(n => listen(n, c(n).where("driverId", "==", profile.driverId)));
         unsubs.push(c("positions").doc(profile.driverId).onSnapshot(d => { db.positions = d.exists ? [{ id: d.id, ...d.data() }] : []; emit(); }, () => {}));
       }
     }
@@ -171,6 +181,7 @@
 
     return Object.assign(base(() => db), {
       mode: "cloud",
+      me: () => auth.currentUser ? auth.currentUser.uid : "",
       ready: () => readyP,
       onAuth(f) {
         auth.onAuthStateChanged(async user => {
@@ -218,6 +229,16 @@
       },
       // the driver confirms (or disputes) cash the office recorded as received from him
       confirmHandover: (id, f) => fs.collection("handovers").doc(id).update(f),
+      // a store movement: the record and each item's stock on hand change together
+      stockMove(col, rec, deltas) {
+        const id = rec.id || fs.collection(col).doc().id; rec = { ...rec, id };
+        const i = db[col].findIndex(x => x.id === id);
+        log(col, id, i >= 0 ? "update" : "create", i >= 0 ? { ...db[col][i] } : null, rec);
+        if (i >= 0) db[col][i] = { ...db[col][i], ...rec }; else db[col].push(rec); emit();
+        const b = fs.batch(); b.set(fs.collection(col).doc(id), clean(rec), { merge: true });
+        Object.entries(deltas || {}).forEach(([it, n]) => { if (n) b.update(fs.collection("items").doc(it), { stock: firebase.firestore.FieldValue.increment(n) }); });
+        return b.commit().then(() => rec);
+      },
       // one approved phone per driver; a different phone waits for an admin to approve it
       device: {
         watch(cb) { const u = auth.currentUser; if (!u) return cb(undefined); unsubs.push(fs.collection("devices").doc(u.uid).onSnapshot(d => cb(d.exists ? d.data() : null), () => cb(undefined))); },
@@ -242,7 +263,7 @@
       trackDay: (driverId, date) => fs.collection("tracks").where("driverId", "==", driverId).where("date", "==", date).get().then(q => q.docs.map(d => ({ id: d.id, ...d.data() }))),
       async importJSON(txt) {
         const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file");
-        const ops = []; ["vehicles", "drivers", "shops", "routes", "visits"].forEach(col => (d[col] || []).forEach(o => ops.push([col, o])));
+        const ops = []; ["vehicles", "drivers", "shops", "routes", "visits", "items"].forEach(col => (d[col] || []).forEach(o => ops.push([col, o])));
         for (let i = 0; i < ops.length; i += 400) { const b = fs.batch(); ops.slice(i, i + 400).forEach(([col, o]) => b.set(fs.collection(col).doc(o.id || fs.collection(col).doc().id), clean(o))); await b.commit(); }
       },
       clearSample() {}, resetDemo() {}, isSample: () => false,
@@ -250,7 +271,7 @@
       async createStaffLogin(email, pw, name, role) {
         const sec = firebase.apps.find(a => a.name === "secondary") || firebase.initializeApp(C.FIREBASE, "secondary");
         const cred = await sec.auth().createUserWithEmailAndPassword(email.toLowerCase(), pw);
-        const rec = { role: ["admin", "viewer"].includes(role) ? role : "office", name, email: email.toLowerCase(), dailyReport: role !== "office" };
+        const rec = { role: ["admin", "viewer", "manager", "store"].includes(role) ? role : "office", name, email: email.toLowerCase(), dailyReport: ["admin", "viewer", "manager"].includes(role) };
         await fs.collection("users").doc(cred.user.uid).set(rec); log("users", cred.user.uid, "create", null, rec);
         await sec.auth().signOut();
       },
