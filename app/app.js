@@ -404,7 +404,8 @@ function todayView() {
       <div class="kpi"><small>${t("Cartons sold")}</small><b>${tt.cartons}</b></div>
       <div class="kpi"><small>${t("Owed by all shops")}</small><b>${esc(balTotal())}</b></div>
     </div>
-    <div class="two">${rateCard()}${revisitCard() || "<div></div>"}</div>
+    <div class="two">${closeCard()}${rateCard()}</div>
+    ${revisitCard()}
     <h2>${t("Drivers")}</h2>
     <table class="tbl stack"><thead><tr><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th>${t("Progress")}</th><th class="num">${t("Sales")}</th><th class="num">${t("Collected")}</th><th>${t("Last seen")}</th></tr></thead><tbody>
     ${S.all("drivers").map(d => {
@@ -573,10 +574,11 @@ function vehicleForm(v = {}) {
     <label>${t("Plate number")}<input name="plate" required value="${esc(v.plate)}"></label>
     <label>${t("Type / model")}<input name="type" value="${esc(v.type)}"></label>
     <label>${t("GPS tracker ID (IMEI)")}<input name="trackerId" value="${esc(v.trackerId)}"></label>
+    <label>${t("Fuel")}<select name="fuel"><option value="">—</option>${["petrol", "diesel"].map(f => `<option value="${f}" ${v.fuel === f ? "selected" : ""}>${t(f === "petrol" ? "Petrol" : "Diesel")}</option>`).join("")}</select></label>
     <div class="btns">${v.id && isAdminRole() ? `<button type="button" class="btn danger" data-act="delveh" data-id="${esc(v.id)}">${t("Delete")}</button>` : ""}<span></span>
     <button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    S.upsert("vehicles", { id: v.id, plate: f.plate.trim(), type: f.type.trim(), trackerId: f.trackerId.trim() }); closeModal(); toast(t("Vehicle saved")); VIEWS[view](); };
+    S.upsert("vehicles", { id: v.id, plate: f.plate.trim(), type: f.type.trim(), trackerId: f.trackerId.trim(), fuel: f.fuel || "" }); closeModal(); toast(t("Vehicle saved")); VIEWS[view](); };
 }
 
 /* ---------- OFFICE TEAM (admin only) ---------- */
@@ -638,11 +640,16 @@ function exportCSV() {
 }
 
 /* ---------- REPORTS ---------- */
+// everything a report needs, for any period
+function reportData(from, to) {
+  return { from, to, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"), visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"),
+    items: S.all("items"), loads: S.all("loads"), stock: S.all("stock"), vouchers: S.all("vouchers"), odo: S.all("odo"), revisits: S.all("revisits"), rates: S.all("rates"), fuelprices: S.all("fuelprices"), closes: S.all("closes"),
+    today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now(), officeLabel: C.OFFICE_LABEL || "Management", lateStart: C.LATE_START || "08:15" };
+}
 function reportsView() {
   const r = reportsView.st || (reportsView.st = { kind: "daily", ref: S.today(), from: S.today(), to: S.today(), driver: "" });
   const p = r.kind === "custom" ? { from: r.from <= r.to ? r.from : r.to, to: r.from <= r.to ? r.to : r.from } : MSGReport.period(r.kind, r.ref);
-  const d = { kind: r.kind, from: p.from, to: p.to, driverId: r.driver || null, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"),
-    visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"), items: S.all("items"), loads: S.all("loads"), stock: S.all("stock"), vouchers: S.all("vouchers"), odo: S.all("odo"), revisits: S.all("revisits"), rates: S.all("rates"), today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now() };
+  const d = { kind: r.kind, driverId: r.driver || null, ...reportData(p.from, p.to) };
   const rep = MSGReport.build(d);
   reportsView.last = { rep, name: `MSG ${r.driver ? "Driver sheet " + ((S.get("drivers", r.driver) || {}).name || "") : MSGReport.TITLE[r.kind]} ${p.from}${p.to !== p.from ? " to " + p.to : ""}` };
   const hs = S.all("handovers").filter(h => h.date >= p.from && h.date <= p.to && (!r.driver || h.driverId === r.driver)).sort((a, b) => (b.date + b.at) > (a.date + a.at) ? 1 : -1);
@@ -758,7 +765,7 @@ function settingsView() {
 /* ---------- CHANGE HISTORY (admin + management) ---------- */
 // loaded on demand, not live, so it costs only one read per entry shown
 let HIST = null, histN = 0, histQ = "", histCol = "";
-const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"], ["visits", "Visits"], ["items", "Items"], ["stock", "Store movements"], ["loads", "Loads"], ["vouchers", "Fuel vouchers"], ["rates", "Exchange rate"]];
+const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"], ["visits", "Visits"], ["items", "Items"], ["stock", "Store movements"], ["loads", "Loads"], ["vouchers", "Fuel vouchers"], ["rates", "Exchange rate"], ["fuelprices", "Fuel prices"], ["closes", "Days closed"]];
 const HIST_FIELDS = { name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
   location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
   active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", sale: "Value of goods", collected: "Cash collected", cartons: "Cartons sold", kind: "Type", void: "Cancelled", reason: "Reason", device: "Phone used", rejectedPhone: "Phone rejected",
@@ -1299,6 +1306,47 @@ function vanCard() {
     ${v.loaded ? `<p class="small"><b>${t("Left with you now")}:</b> ${left.length ? esc(left.map(([id, q]) => `${q} × ${itemName(id)}`).join(", ")) : t("nothing")}</p><p class="muted small">${t("Bring back what is left at the end of the day. The storekeeper counts it.")}</p>` : !today.length ? `<p class="muted small">${t("No load today.")}</p>` : ""}</div>`;
 }
 
+/* ---------- FUEL PRICES (per litre, petrol and diesel, set by hand) ---------- */
+const FUELS = { petrol: "Petrol", diesel: "Diesel" };
+const fuelPrice = f => S.all("fuelprices").filter(p => p.fuel === f).sort((a, b) => b.at - a.at)[0] || null;
+function fuelPriceCard() {
+  return `<div class="card"><div class="card-h"><b>${t("Fuel prices per litre")}</b>${canRun() ? `<button class="btn sm" data-act="setfuel">${t("Change prices")}</button>` : ""}</div>
+    ${Object.entries(FUELS).map(([f, l]) => { const p = fuelPrice(f); return `<p class="small"><b>${t(l)}:</b> ${p ? `<span class="rate-big" style="font-size:18px">${money(p.price, "USD")}</span> <span class="muted">${t("set by {n}, {t}", { n: esc(p.by), t: esc(when(p.at)) })}${p.note ? " · " + esc(p.note) : ""}</span>` : `<span class="offtag">${t("not set")}</span>`}</p>`; }).join("")}
+    ${S.all("fuelprices").length > 2 ? `<details><summary class="small">${t("Earlier prices")}</summary><ul class="list">${S.all("fuelprices").slice().sort((a, b) => b.at - a.at).slice(2, 12).map(x => `<li><div><b>${t(FUELS[x.fuel] || x.fuel)} ${money(x.price, "USD")}</b><small>${esc(x.by)} · ${esc(when(x.at))}</small></div></li>`).join("")}</ul></details>` : ""}</div>`;
+}
+function fuelPriceForm() {
+  const pp = fuelPrice("petrol"), pd = fuelPrice("diesel"), r = curRate();
+  modal(`<h2>${t("Fuel prices per litre")}</h2><form id="f" class="form">
+    <div class="row"><label>${t("Petrol (USD per litre)")}<input name="petrol" type="number" min="0" step="any" inputmode="decimal" value="${pp ? pp.price : ""}"></label>
+    <label>${t("Diesel (USD per litre)")}<input name="diesel" type="number" min="0" step="any" inputmode="decimal" value="${pd ? pd.price : ""}"></label></div>
+    ${r ? `<div class="row"><label>${t("or Petrol in SLSH")}<input name="petrolS" type="number" min="0" step="any" inputmode="decimal"></label><label>${t("or Diesel in SLSH")}<input name="dieselS" type="number" min="0" step="any" inputmode="decimal"></label></div><p class="muted small">${t("Shilling prices are converted at today's rate ({r}).", { r: (+r.rate).toLocaleString() })}</p>` : ""}
+    <label>${t("Note")}<input name="note" placeholder="${t("Optional")}"></label>
+    <p class="muted small">${t("Only a changed price is saved. New vouchers use the new price; vouchers already issued keep theirs.")}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); let n = 0;
+    Object.keys(FUELS).forEach(k => { const v = f[k + "S"] && r ? Math.round(usd(+f[k + "S"], "SLSH", r.rate) * 1000) / 1000 : +f[k], cur = fuelPrice(k);
+      if (v > 0 && (!cur || +cur.price !== v)) { n++; S.upsert("fuelprices", { fuel: k, price: v, note: f.note.trim() + (f[k + "S"] && r ? ` (${(+f[k + "S"]).toLocaleString()} SLSH at ${(+r.rate).toLocaleString()})` : ""), by: user.name, at: Date.now(), date: S.today(), label: `${FUELS[k]} $${v}/L` }); } });
+    closeModal(); toast(n ? t("Prices saved") : t("No change")); VIEWS[view](); };
+}
+
+/* ---------- CLOSE THE DAY (management / office confirms the day was reviewed) ---------- */
+const closeOf = d => S.all("closes").filter(c => c.date === d).sort((a, b) => b.at - a.at)[0] || null;
+function closeCard() {
+  const c = closeOf(S.today());
+  return `<div class="card ${c ? "" : "pend"}"><div class="card-h"><b>${t("Close the day")}</b>${canRun() ? `<button class="btn ${c ? "sm" : "primary sm"}" data-act="closeday">${c ? t("Close again") : t("Review and close")}</button>` : ""}</div>
+    ${c ? `<p class="small ok">✓ ${t("Reviewed and closed by {n} at {t}", { n: esc(c.by), t: esc(new Date(c.at).toTimeString().slice(0, 5)) })}${c.note ? " · " + esc(c.note) : ""}</p>` : `<p class="small muted">${t("Not closed yet. After checking cash, returns and flags, close the day: the report shows who reviewed it.")}</p>`}</div>`;
+}
+function closeDayForm() {
+  const d = S.today(), A = MSGReport.actions({ ...reportData(d, d), kind: "daily" }, MSGReport.compute({ ...reportData(d, d), kind: "daily" })).filter(a => !/close the day/i.test(a.t));
+  modal(`<h2>${t("Close the day")}</h2><p class="muted">${t("Still open for today:")}</p>
+    ${A.length ? `<ol class="small">${A.slice(0, 15).map(a => `<li>${esc(a.t)} <b class="offtag">→ ${esc(a.w)}</b></li>`).join("")}</ol>` : `<p class="okbox">${t("Nothing open. Everything is in order ✓")}</p>`}
+    <form id="f" class="form"><label>${t("Note")}<input name="note" placeholder="${A.length ? t("e.g. Driver B hands in the rest tomorrow") : t("Optional")}"></label>
+    <p class="muted small">${t("Closing records your name and the time in the report. Open items stay listed until they are dealt with.")}</p>
+    <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Close the day")}</button></div></form>`);
+  $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    S.upsert("closes", { date: d, by: user.name, at: Date.now(), note: f.note.trim(), open: A.length, label: t("Day closed") + " " + d }); closeModal(); toast(t("Day closed")); VIEWS[view](); };
+}
+
 /* ---------- FUEL AND ODOMETER ---------- */
 const lastOdo = vehicleId => S.all("odo").filter(o => o.vehicleId === vehicleId).sort((a, b) => b.at - a.at)[0];
 const myVehicle = () => { const r = S.routeFor(user.id); return (r && r.vehicleId) || (S.get("drivers", user.id) || {}).vehicleId || ""; };
@@ -1349,7 +1397,7 @@ function fillForm(x) {
     const dp = dupOdo(a.hash, "phash"), ds = dupOdo(b.hash, "slipHash");
     S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: x.vehicleId, kind: "fuel", km, litres, voucherId: x.id, photo: true, phash: a.hash || null, slipHash: b.hash || null, cam: a.cam || "file",
       ...(dp ? { dupPhoto: { id: dp.id, date: dp.date, kind: dp.kind } } : {}), ...(ds ? { dupSlip: { id: ds.id, date: ds.date } } : {}) });
-    S.upsert("vouchers", { id: x.id, status: "filled", filled: { litres, km, at: Date.now(), odoId: id } });
+    S.upsert("vouchers", { id: x.id, status: "filled", filled: { litres, km, at: Date.now(), odoId: id, ...(x.price ? { cost: Math.round(litres * x.price * 100) / 100 } : {}) } });
     S.savePhoto("odo-" + id, { img: a.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: a.takenAt });
     S.savePhoto("slip-" + id, { img: b.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: b.takenAt });
     closeModal(); toast(litres > +x.litres + 0.5 ? t("Saved. More litres than the voucher: the office will be told.") : t("Fill-up saved")); VIEWS[view](); };
@@ -1360,12 +1408,20 @@ function voucherForm() {
     <div class="row"><label>${t("Voucher / slip number")}<input name="no" required value="${esc("FV-" + String(n).padStart(4, "0"))}"></label><label>${t("Date")}<input type="date" name="date" value="${S.today()}" required></label></div>
     <div class="row"><label>${t("Driver")}<select name="driverId" required>${opts(drv, "")}</select></label><label>${t("Vehicle")}<select name="vehicleId" required>${opts(S.all("vehicles"), "", x => x.id, x => x.plate)}</select></label></div>
     <div class="row"><label>${t("Litres")}<input name="litres" type="number" min="0.5" step="any" required inputmode="decimal"></label><label>${t("Fuel station")}<input name="station"></label></div>
-    <label>${t("Type")}<select name="type"><option value="voucher">${t("Paper voucher / slip")}</option><option value="direct">${t("Direct approval to the station")}</option></select></label>
+    <div class="row"><label>${t("Fuel")}<select name="fuel">${Object.entries(FUELS).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
+    <label>${t("Type")}<select name="type"><option value="voucher">${t("Paper voucher / slip")}</option><option value="direct">${t("Direct approval to the station")}</option></select></label></div>
+    <p class="small" id="vcost"></p>
     <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Issue")}</button></div></form>`);
   const sel = $("#f [name=driverId]"), vs = $("#f [name=vehicleId]");
-  const pick = () => { const d = S.get("drivers", sel.value) || {}; if (d.vehicleId) vs.value = d.vehicleId; }; sel.onchange = pick; pick();
+  const fs = $("#f [name=fuel]"), lit = $("#f [name=litres]");
+  const cost = () => { const p = fuelPrice(fs.value), l = +lit.value || 0; $("#vcost").innerHTML = p ? `${t("Price")} ${money(p.price, "USD")}/L · ${t("Cost")} <b>${money(Math.round(l * p.price * 100) / 100, "USD")}</b>` : `<span class="offtag">${t("No {f} price set yet: set it on the Fuel page.", { f: t(FUELS[fs.value]).toLowerCase() })}</span>`; };
+  const pickV = () => { const v = S.get("vehicles", vs.value) || {}; if (v.fuel) fs.value = v.fuel; cost(); };
+  const pick = () => { const d = S.get("drivers", sel.value) || {}; if (d.vehicleId) vs.value = d.vehicleId; pickV(); }; sel.onchange = pick; vs.onchange = pickV; fs.onchange = cost; lit.oninput = cost; pick();
   $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    S.upsert("vouchers", { no: f.no.trim(), date: f.date, driverId: f.driverId, vehicleId: f.vehicleId, litres: +f.litres, station: f.station.trim(), type: f.type, status: "issued", by: user.name, at: Date.now(), label: t("Fuel voucher") + " " + f.no.trim() });
+    const fp = fuelPrice(f.fuel), vh = S.get("vehicles", f.vehicleId);
+    if (vh && !vh.fuel) S.upsert("vehicles", { id: vh.id, fuel: f.fuel });
+    S.upsert("vouchers", { no: f.no.trim(), date: f.date, driverId: f.driverId, vehicleId: f.vehicleId, litres: +f.litres, station: f.station.trim(), type: f.type, fuel: f.fuel,
+      ...(fp ? { price: fp.price, cost: Math.round(+f.litres * fp.price * 100) / 100 } : {}), status: "issued", by: user.name, at: Date.now(), label: t("Fuel voucher") + " " + f.no.trim() });
     closeModal(); toast(t("Voucher issued")); VIEWS[view](); };
 }
 let fuelFrom = null;
@@ -1377,13 +1433,14 @@ function fuelView() {
   $("#main").innerHTML = `
   <div class="page">
     <div class="head"><h1>${t("Fuel and odometer")}</h1><div class="actions"><label class="inl">${t("From")} <input type="date" id="fuFrom" value="${esc(fuelFrom)}"></label>${canRun() ? `<button class="btn primary" data-act="voucher">${t("+ Fuel voucher")}</button>` : ""}</div></div>
+    ${fuelPriceCard()}
     <p class="muted">${t("Fuel is matched with the odometer: km per litre for each vehicle between fill-ups, compared with its usual rate. Big drops, odometer readings that go backwards, km driven after hours and fill-ups above the voucher are flagged.")}</p>
-    <table class="tbl stack"><thead><tr><th>${t("Vehicle")}</th><th class="num">${t("Km driven")}</th><th class="num">${t("Litres")}</th><th class="num">${t("Km per litre")}</th><th class="num">${t("Usual")}</th><th>${t("Warnings")}</th></tr></thead><tbody>
-    ${F.map(f => `<tr class="${f.flags.length ? "flag" : ""}"><td><b>${esc(f.v.plate)}</b></td><td class="num">${f.kmOdo}</td><td class="num">${f.litres}</td><td class="num">${f.kmL ?? "—"}</td><td class="num">${f.avg ?? "—"}</td><td>${f.flags.map(x => `<small class="offtag">⚑ ${esc(x)}</small>`).join("<br>") || `<small class="muted">${t("None")}</small>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No readings yet.")}</td></tr>`}</tbody></table>
+    <table class="tbl stack"><thead><tr><th>${t("Vehicle")}</th><th class="num">${t("Km driven")}</th><th class="num">${t("Litres")}</th><th class="num">${t("Km per litre")}</th><th class="num">${t("Usual")}</th><th class="num">${t("Fuel cost")}</th><th class="num">${t("Cost per km")}</th><th>${t("Warnings")}</th></tr></thead><tbody>
+    ${F.map(f => `<tr class="${f.flags.length ? "flag" : ""}"><td><b>${esc(f.v.plate)}</b></td><td class="num">${f.kmOdo}</td><td class="num">${f.litres}</td><td class="num">${f.kmL ?? "—"}</td><td class="num">${f.avg ?? "—"}</td>${(c => `<td class="num">${c ? money(c, "USD") : "—"}</td><td class="num">${c && f.kmOdo ? money(Math.round(c / f.kmOdo * 100) / 100, "USD") : "—"}</td>`)(vs.filter(x => x.vehicleId === f.v.id).reduce((a, x) => a + (+((x.filled && x.filled.cost) || x.cost) || 0), 0))}<td>${f.flags.map(x => `<small class="offtag">⚑ ${esc(x)}</small>`).join("<br>") || `<small class="muted">${t("None")}</small>`}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">${t("No readings yet.")}</td></tr>`}</tbody></table>
     <h2>${t("Fuel vouchers")} <span class="count">${vs.length}</span></h2>
-    <table class="tbl stack"><thead><tr><th>${t("Voucher")}</th><th>${t("Date")}</th><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th class="num">${t("Litres")}</th><th>${t("Station")}</th><th>${t("Status")}</th><th>${t("Issued by")}</th></tr></thead><tbody>
-    ${vs.map(x => `<tr class="${x.filled && +x.filled.litres > +x.litres + 0.5 ? "flag" : ""}"><td><b>${esc(x.no)}</b>${x.type === "direct" ? `<br><small>${t("direct approval")}</small>` : ""}</td><td>${esc(x.date)}</td><td>${dn(x.driverId)}</td><td>${pl(x.vehicleId)}</td><td class="num">${esc(x.litres)}</td><td>${esc(x.station || "—")}</td>
-      <td>${x.status === "filled" ? `✓ ${esc(x.filled.litres)} L · ${esc(x.filled.km)} km<br><button class="btn ghost sm" data-act="photo" data-id="slip-${esc(x.filled.odoId)}" data-title="${t("Slip")} ${esc(x.no)}">${t("Slip")}</button> <button class="btn ghost sm" data-act="photo" data-id="odo-${esc(x.filled.odoId)}" data-title="${t("Odometer")} ${esc(x.no)}">${t("Odometer")}</button>` : `<small class="offtag">${t("Not confirmed yet")}</small>`}</td><td>${esc(x.by || "")}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">${t("No vouchers yet.")}</td></tr>`}</tbody></table>
+    <table class="tbl stack"><thead><tr><th>${t("Voucher")}</th><th>${t("Date")}</th><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th class="num">${t("Litres")}</th><th class="num">${t("Cost")}</th><th>${t("Station")}</th><th>${t("Status")}</th><th>${t("Issued by")}</th></tr></thead><tbody>
+    ${vs.map(x => `<tr class="${x.filled && +x.filled.litres > +x.litres + 0.5 ? "flag" : ""}"><td><b>${esc(x.no)}</b>${x.type === "direct" ? `<br><small>${t("direct approval")}</small>` : ""}</td><td>${esc(x.date)}</td><td>${dn(x.driverId)}</td><td>${pl(x.vehicleId)}</td><td class="num">${esc(x.litres)}${x.fuel ? `<br><small>${t(FUELS[x.fuel] || x.fuel)}</small>` : ""}</td><td class="num">${x.price ? `${money((x.filled && x.filled.cost) || x.cost, "USD")}<br><small>${money(x.price, "USD")}/L</small>` : "—"}</td><td>${esc(x.station || "—")}</td>
+      <td>${x.status === "filled" ? `✓ ${esc(x.filled.litres)} L · ${esc(x.filled.km)} km<br><button class="btn ghost sm" data-act="photo" data-id="slip-${esc(x.filled.odoId)}" data-title="${t("Slip")} ${esc(x.no)}">${t("Slip")}</button> <button class="btn ghost sm" data-act="photo" data-id="odo-${esc(x.filled.odoId)}" data-title="${t("Odometer")} ${esc(x.no)}">${t("Odometer")}</button>` : `<small class="offtag">${t("Not confirmed yet")}</small>`}</td><td>${esc(x.by || "")}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">${t("No vouchers yet.")}</td></tr>`}</tbody></table>
     <h2>${t("Odometer readings")}</h2>
     <table class="tbl stack"><thead><tr><th>${t("Date")}</th><th>${t("Vehicle")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Km")}</th><th>${t("Photo")}</th></tr></thead><tbody>
     ${odo.slice(0, 60).map(o => `<tr><td>${esc(o.date)} ${esc(new Date(o.at).toTimeString().slice(0, 5))}</td><td>${pl(o.vehicleId)}</td><td>${dn(o.driverId)}</td><td>${t(o.kind === "start" ? "Start of day" : o.kind === "end" ? "End of day" : "Fill-up")}${o.litres ? " · " + esc(o.litres) + " L" : ""}${o.note ? `<br><small>${esc(o.note)}</small>` : ""}${o.dupPhoto ? `<br><small class="offtag">⚑ ${t("Same odometer photo as {d}", { d: esc(o.dupPhoto.date) })}</small>` : ""}${o.dupSlip ? `<br><small class="offtag">⚑ ${t("Same slip photo as {d}", { d: esc(o.dupSlip.date) })}</small>` : ""}</td><td class="num">${esc(o.km)}</td>
@@ -1487,6 +1544,8 @@ document.addEventListener("click", async e => {
     case "devno": confirmBox(t("Reject this phone?"), () => S.device.reject(id).then(() => toast(t("Phone rejected")))); break;
     case "locsettings": await Track.fix(); break;
     case "setrate": rateForm(); break;
+    case "setfuel": fuelPriceForm(); break;
+    case "closeday": closeDayForm(); break;
     case "additem": itemForm(); break;
     case "edititem": itemForm(S.get("items", id)); break;
     case "stockin": stockInForm(); break;

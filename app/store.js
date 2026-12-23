@@ -4,7 +4,7 @@
 //   cloud – Firebase Auth + Firestore (shared live data, secure logins, offline cache)
 (function () {
   const C = window.MSG_CONFIG;
-  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers", "items", "stock", "loads", "vouchers", "odo", "revisits", "rates"];
+  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers", "items", "stock", "loads", "vouchers", "odo", "revisits", "rates", "fuelprices", "closes"];
   const NEWC = ["items", "stock", "loads", "vouchers", "odo", "revisits", "rates"];
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -37,6 +37,7 @@
       vehicles: v, drivers: d, shops: s, sample: true,
       items: [{ id: "i1", name: "Biscuits (carton)", unit: "carton", price: 12, low: 20, stock: 120, active: true }, { id: "i2", name: "Juice (box)", unit: "box", price: 8, low: 15, stock: 60, active: true },
         { id: "i3", name: "Cooking oil (carton)", unit: "carton", price: 25, low: 10, stock: 40, active: true }],
+      fuelprices: [{ id: "fp1", fuel: "petrol", price: 1.05, note: "", by: "Office admin", at: Date.now() - 5 * 864e5, date: today(), label: "Petrol $1.05/L" }, { id: "fp2", fuel: "diesel", price: 0.98, note: "", by: "Office admin", at: Date.now() - 5 * 864e5, date: today(), label: "Diesel $0.98/L" }], closes: [],
       rates: [{ id: "rt1", rate: 8500, note: "Opening rate", by: "Office admin", at: Date.now() - 3 * 864e5, date: today(), label: "1 USD = 8,500 SLSH" }],
       routes: [{ id: "r1", date: t, driverId: "d1", vehicleId: "v1", shopIds: ["s1", "s2", "s3", "s4"] }, { id: "r2", date: t, driverId: "d2", vehicleId: "v2", shopIds: ["s5", "s6", "s7", "s8"] }],
       visits: [{ id: "x1", date: t, time: "08:42", driverId: "d1", shopId: "s1", lat: 9.5613, lng: 44.0662, dist: 14, flagged: false, kind: "sale", sale: 85, collected: 85, currency: "USD", note: "" },
@@ -47,7 +48,7 @@
   }
 
   // change history: who changed shops, cash, drivers, vehicles and logins, and when
-  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name", visits: "shopName", items: "name", rates: "label", vouchers: "label", loads: "label", stock: "label" };
+  const AUDITED = { shops: "name", drivers: "name", vehicles: "plate", handovers: null, users: "name", devices: "name", visits: "shopName", items: "name", rates: "label", fuelprices: "label", closes: "label", vouchers: "label", loads: "label", stock: "label" };
   const AUDIT_SKIP = ["id", "lastVisit", "locAt", "locBy", "infoBy", "lat", "lng", "label", "stock"];
   const short = v => v == null ? "" : (typeof v === "object" ? JSON.stringify(v, Object.keys(v).sort()) : String(v)).slice(0, 120);
   function auditEntry(col, id, action, before, after, who, drivers) {
@@ -119,9 +120,9 @@
       trackDay: (driverId, date) => Promise.resolve((db.tracks || []).filter(x => x.driverId === driverId && x.date === date)),
       setPositionStatus(driverId, f) { const x = db.positions.find(p => p.driverId === driverId); if (x) Object.assign(x, f); else db.positions.push({ id: driverId, driverId, at: Date.now(), ...f }); changed(); },
       setPosition(p) { p.id = p.driverId; const i = db.positions.findIndex(x => x.driverId === p.driverId); if (i >= 0) db.positions[i] = p; else db.positions.push(p); changed(); },
-      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], sample: false }; changed(); },
+      clearSample() { db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], fuelprices: [], closes: [], sample: false }; changed(); },
       resetDemo() { db = seed(); changed(); },
-      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], ...d, sample: false }; changed(); return Promise.resolve(); },
+      importJSON(txt) { const d = JSON.parse(txt); if (!d.shops || !d.drivers) throw new Error("Not an MSG backup file"); db = { tracks: [], positions: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], fuelprices: [], closes: [], ...d, sample: false }; changed(); return Promise.resolve(); },
       isSample: () => !!db.sample,
       // demo "login": pick a role from a list
       signIn: who => Promise.resolve(who === "admin" ? { role: "admin", name: "Office admin" } : { role: "driver", driverId: who, name: (db.drivers.find(d => d.id === who) || {}).name }),
@@ -138,7 +139,7 @@
     const app = firebase.initializeApp(C.FIREBASE);
     const fs = firebase.firestore(), auth = firebase.auth();
     fs.enablePersistence({ synchronizeTabs: true }).catch(() => {}); // offline cache for weak networks
-    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [] };
+    const db = { vehicles: [], drivers: [], shops: [], routes: [], visits: [], positions: [], tracks: [], handovers: [], items: [], stock: [], loads: [], vouchers: [], odo: [], revisits: [], rates: [], fuelprices: [], closes: [] };
     let unsubs = [], profile = null, readyRes;
     const readyP = new Promise(r => readyRes = r);
     const admins = (C.ADMIN_EMAILS || []).map(e => e.toLowerCase());
@@ -158,7 +159,8 @@
         listen("visits", c("visits").where("date", ">=", new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)));
       } else if (profile.role !== "driver") {
         if (profile.role === "admin") { listen("users", c("users")); listen("devices", c("devices")); }
-        ["routes", "visits", "handovers", "loads", "stock", "vouchers", "odo", "revisits"].forEach(n => listen(n, c(n).where("date", ">=", from)));
+        ["routes", "visits", "handovers", "loads", "stock", "vouchers", "odo", "revisits", "closes"].forEach(n => listen(n, c(n).where("date", ">=", from)));
+        listen("fuelprices", c("fuelprices"));
         listen("positions", c("positions"));
         listen("tracks", c("tracks").where("date", "==", today()));
       } else {

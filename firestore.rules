@@ -139,6 +139,16 @@ service cloud.firestore {
       allow update: if isStaff() || (isDriver() && own() && changed().hasOnly(['status', 'doneAt', 'doneVisit']));
       allow delete: if isAdmin();
     }
+    // fuel prices per litre (petrol, diesel), set by hand; old prices are kept
+    match /fuelprices/{id} {
+      allow read: if canView();
+      allow create: if isStaff();
+    }
+    // "day reviewed and closed" by management / office
+    match /closes/{id} {
+      allow read: if canView();
+      allow create: if isStaff();
+    }
     // exchange rate (1 USD = ? SLSH): set by hand by office or admin; old rates are kept
     match /rates/{id} {
       allow read: if signedIn();

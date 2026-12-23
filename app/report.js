@@ -239,6 +239,166 @@
       ${footer(d)}</div>`;
   }
 
+
+  /* ---------- accountability: what needs action and by whom, day closed, scorecard, repeat problems,
+     comparison with before, working time, debt ageing, fuel cost ---------- */
+  const OFFICE = d => d.officeLabel || "Management";
+  const usdOf = (vs, k) => sum(vs, v => (v.currency || "USD") === "USD" ? +v[k] || 0 : 0);
+  function compare(d, R) {
+    const kind = d.kind || "custom", n = daysBetween(R.from, R.to).length;
+    const pv = (f, t) => { const vs = (d.visits || []).filter(v => !v.void && v.date >= f && v.date <= t && (!d.driverId || v.driverId === d.driverId));
+      return { sale: usdOf(vs, "sale"), col: usdOf(vs, "collected"), n: vs.length, ctn: sum(vs, v => v.cartons) }; };
+    const cur = pv(R.from, R.to), cols = [];
+    if (kind === "monthly") { const f = R.from.slice(0, 8) + "01", pm = addDays(f, -1); cols.push({ l: "Previous month", v: pv(pm.slice(0, 8) + "01", pm) }); }
+    else { const pf = addDays(R.from, -n), pt = addDays(R.from, -1); cols.push({ l: n === 1 ? "Yesterday" : n === 7 ? "Previous week" : "Previous period", v: pv(pf, pt) }); }
+    if (n === 1) cols.push({ l: "Same day last week", v: pv(addDays(R.from, -7), addDays(R.from, -7)) });
+    return { cur, cols };
+  }
+  const arrow = (a, b) => { if (!b) return a ? '<span class="muted">new</span>' : '<span class="muted">—</span>'; const p = Math.round((a - b) / b * 100);
+    return p === 0 ? '<span class="muted">= 0%</span>' : `<span style="color:${p > 0 ? "#1e7b3a" : RED};font-weight:700">${p > 0 ? "▲" : "▼"} ${Math.abs(p)}%</span>`; };
+  function compareHtml(C) {
+    const rows = [["Sales", "sale", 1], ["Cash collected", "col", 1], ["Shop visits", "n", 0], ["Cartons", "ctn", 0]];
+    const f = (v, m) => m ? money(v, "USD") : String(v);
+    return `<table class="tight"><tr><th></th><th class="n">This period</th>${C.cols.map(c => `<th class="n">${esc(c.l)}</th><th class="n">Change</th>`).join("")}</tr>
+      ${rows.map(([l, k, m]) => `<tr><td>${l}</td><td class="n"><b>${f(C.cur[k], m)}</b></td>${C.cols.map(c => `<td class="n">${f(c.v[k], m)}</td><td class="n">${arrow(C.cur[k], c.v[k])}</td>`).join("")}</tr>`).join("")}</table>`;
+  }
+  // working time: start (morning odometer or first visit), first and last shop, late start, long stops away from shops
+  function workTime(d, R) {
+    const late = d.lateStart || "08:15", hmAt = at => hm(at, d.tz);
+    return R.perDriver.filter(p => p.n || p.route).map(p => {
+      const days = [...new Set(p.vs.map(v => v.date))].sort();
+      const per = days.map(day => { const vs = p.vs.filter(v => v.date === day).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+        const st = (d.odo || []).find(o => o.driverId === p.x.id && o.date === day && o.kind === "start");
+        const fv = (vs[0] || {}).time || "", so = st ? hmAt(st.at) : "", start = so && fv ? (so < fv ? so : fv) : so || fv;
+        return { day, start, first: (vs[0] || {}).time || "", last: (vs[vs.length - 1] || {}).time || "", late: start && start > late }; });
+      const long = p.route ? p.route.stops.filter(s => !s.shop && !s.brk && s.to - s.from >= 30 * 60000) : [];
+      return { p, per, lateN: per.filter(x => x.late).length, long };
+    });
+  }
+  // debt: how long since each shop last paid (from the visits on record), and whether the total owed went up or down
+  function debt(d, R) {
+    const today = d.today || R.to, vs = (d.visits || []).filter(v => !v.void), lastPay = {};
+    vs.forEach(v => { if (+v.collected > 0 && (!lastPay[v.shopId] || v.date > lastPay[v.shopId])) lastPay[v.shopId] = v.date; });
+    const days = a => Math.round((Date.parse(today) - Date.parse(a)) / 864e5);
+    const rows = R.owing.map(s => { const lp = lastPay[s.id], age = lp ? days(lp) : null; return { s, owed: +(s.balance || {}).USD || 0, lp, age }; });
+    const b = [["Paid in the last 30 days", r => r.age != null && r.age <= 30], ["31–60 days since last payment", r => r.age != null && r.age > 30 && r.age <= 60], ["Over 60 days, or no payment on record", r => r.age == null || r.age > 60]]
+      .map(([l, f]) => { const x = rows.filter(f); return { l, n: x.length, usd: sum(x, r => r.owed) }; });
+    const sale = usdOf(R.visits, "sale"), col = usdOf(R.visits, "collected");
+    return { rows, b, sale, col, change: Math.round((sale - col) * 100) / 100, old: rows.filter(r => r.age == null || r.age > 60).sort((a, b) => b.owed - a.owed) };
+  }
+  // fuel cost per vehicle: litres × the price per litre locked on each voucher
+  function fuelCost(d, R) {
+    const vou = (d.vouchers || []).filter(x => x.date >= R.from && x.date <= R.to), byV = {};
+    const ctnBy = {}; R.visits.forEach(v => { const r = (d.routes || []).find(x => x.driverId === v.driverId && x.date === v.date); const vid = (r && r.vehicleId) || (R.drvById[v.driverId] || {}).vehicleId; if (vid) ctnBy[vid] = (ctnBy[vid] || 0) + (+v.cartons || 0); });
+    vou.forEach(x => { const l = x.status === "filled" && x.filled ? +x.filled.litres : +x.litres, c = x.price ? Math.round(l * x.price * 100) / 100 : null;
+      const o = byV[x.vehicleId] || (byV[x.vehicleId] = { litres: 0, cost: 0, priced: true, fuel: x.fuel, prices: new Set() });
+      o.litres += l; if (c == null) o.priced = false; else { o.cost += c; o.prices.add(x.price); } });
+    const prices = {}; ["petrol", "diesel"].forEach(f => { prices[f] = (d.fuelprices || []).filter(p => p.fuel === f).sort((a, b) => b.at - a.at)[0] || null; });
+    const fu = (R.ops || {}).fu || [];
+    const rows = Object.entries(byV).map(([vid, o]) => { const v = (d.vehicles || []).find(x => x.id === vid) || { plate: "?" }, f = fu.find(x => x.v.id === vid) || {};
+      return { v, fuel: o.fuel || v.fuel, litres: Math.round(o.litres * 10) / 10, cost: Math.round(o.cost * 100) / 100, priced: o.priced, prices: [...o.prices], km: f.kmOdo || 0,
+        perKm: f.kmOdo && o.cost ? Math.round(o.cost / f.kmOdo * 100) / 100 : null, ctn: ctnBy[vid] || 0, perCtn: ctnBy[vid] && o.cost ? Math.round(o.cost / ctnBy[vid] * 100) / 100 : null }; });
+    const tot = sum(rows, r => r.cost), ctn = sum(rows, r => r.ctn);
+    return { rows, prices, tot: Math.round(tot * 100) / 100, perCtn: ctn && tot ? Math.round(tot / ctn * 100) / 100 : null };
+  }
+  // one line per driver: green, amber or red for each part of his day
+  function scorecard(d, R) {
+    const O = R.ops || {}, single = R.from === R.to;
+    return R.perDriver.filter(p => p.n || p.planned).map(p => {
+      const c = {};
+      c.plan = !p.planned ? ["—", ""] : ((r) => [`${p.done}/${p.planned}`, r >= .9 ? "g" : r >= .6 ? "a" : "r"])(p.done / p.planned);
+      const owe = CUR.some(k => (p.diff[k] || 0) > 0.5), any = CUR.some(k => p.col[k]), disp = p.hs.some(h => h.disputed);
+      c.cash = !any && !p.hs.length ? ["—", ""] : disp ? ["Disputed", "r"] : owe ? [CUR.filter(k => p.diff[k] > 0.5).map(k => money(p.diff[k], k)).join(" + ") + " not in", CUR.some(k => p.handed[k]) ? "a" : "r"] : ["All in", "g"];
+      const st = ((O.st || {}).per || []).filter(x => x.driverId === p.x.id), short = st.reduce((a, x) => a + x.short.length, 0), open = st.filter(x => x.open && x.date < (d.today || R.to)).length;
+      c.goods = !st.length ? ["—", ""] : short ? [`${short} item${short > 1 ? "s" : ""} short`, "r"] : open ? ["Not returned", "a"] : st.some(x => x.open) ? ["Out today", ""] : ["Returned ✓", "g"];
+      const days = [...new Set(p.vs.map(v => v.date))], od = days.map(day => ["start", "end"].filter(k => (d.odo || []).some(o => o.driverId === p.x.id && o.date === day && o.kind === k)).length);
+      const odoOk = od.filter(n => n === 2).length, odoNone = od.filter(n => n === 0).length;
+      const has = k => (d.odo || []).some(o => o.driverId === p.x.id && o.date === days[0] && o.kind === k);
+      c.odo = !days.length ? ["—", ""] : odoOk === days.length ? ["Done", "g"] : odoNone === days.length ? ["Missing", "r"] : days.length === 1 ? [has("start") ? "Start only" : "End only", "a"] : [`${odoOk} of ${days.length} days`, "a"];
+      c.loc = !single ? ["—", ""] : p.track === "No tracking" ? ["Off", "r"] : p.gaps.length ? [`${p.gaps.length} gap${p.gaps.length > 1 ? "s" : ""}`, "a"] : p.track ? ["On", "g"] : ["—", ""];
+      c.flags = [String(p.flagged), p.flagged >= 3 ? "r" : p.flagged ? "a" : "g"];
+      return { p, c };
+    });
+  }
+  // the same problem several times in a week or month
+  function repeats(d, R) {
+    if (daysBetween(R.from, R.to).length < 7) return [];
+    const O = R.ops || {}, out = [], N = 3;
+    R.perDriver.forEach(p => {
+      const nm = p.x.name, add = (n, what) => { if (n >= N) out.push({ who: nm, what, n }); };
+      add(((O.st || {}).per || []).filter(x => x.driverId === p.x.id && x.short.length).length, "days with goods missing or extra");
+      const days = [...new Set(p.vs.map(v => v.date))];
+      add(days.filter(day => { const c = usdOf(p.vs.filter(v => v.date === day), "collected"), h = sum(p.hs.filter(x => x.date === day && !x.disputed), x => x.amount); return c - h > 0.5; }).length, "days cash not fully handed in the same day");
+      add(p.flagged, "flagged visits");
+      add(days.filter(day => !(d.odo || []).some(o => o.driverId === p.x.id && o.date === day && o.kind === "end")).length, "days without an end-of-day odometer reading");
+      add((O.missed || []).filter(r => r.driverId === p.x.id).length, "return visits missed");
+      add(p.vs.filter(v => v.dupPhoto).length, "reused shop photos");
+    });
+    const shopN = {}; R.visits.filter(v => v.kind === "no-sale" && v.reason === "owner").forEach(v => shopN[v.shopId] = (shopN[v.shopId] || 0) + 1);
+    Object.entries(shopN).forEach(([id, n]) => { if (n >= N) out.push({ who: (R.shopsById[id] || {}).name || "?", what: "visits with the owner not there", n, shop: 1 }); });
+    const mis = {}; R.missed.forEach(m => mis[m.s.name] = (mis[m.s.name] || 0) + 1);
+    Object.entries(mis).forEach(([nm, n]) => { if (n >= N) out.push({ who: nm, what: "times planned but not visited", n, shop: 1 }); });
+    return out.sort((a, b) => b.n - a.n);
+  }
+  // what someone must do, and who
+  function actions(d, R) {
+    const O = R.ops || {}, M = OFFICE(d), a = [], today = d.today || R.to;
+    const cl = (d.closes || []).filter(c => c.date >= R.from && c.date <= R.to);
+    if (R.from === R.to && R.visits.length && !cl.length) a.push({ t: "Review and close the day (cash, returns, flags)", w: M });
+    R.perDriver.forEach(p => { const owe = CUR.filter(k => (p.diff[k] || 0) > 0.5); if (owe.length) a.push({ t: `${owe.map(k => money(p.diff[k], k)).join(" + ")} collected by ${p.x.name} not yet recorded as handed in`, w: `${M} and ${p.x.name}` });
+      p.hs.filter(h => h.disputed).forEach(h => a.push({ t: `${p.x.name} disputes the cash recorded on ${h.date} (${money(h.amount, h.currency)})`, w: M })); });
+    ((O.st || {}).per || []).forEach(x => { const dn = (R.drvById[x.driverId] || {}).name || "?";
+      x.short.forEach(r => a.push({ t: `${r.item.name}: ${r.diff > 0 ? r.diff + " missing" : -r.diff + " extra"} (${dn}, ${x.date})`, w: `Storekeeper and ${dn}` }));
+      if (x.open && x.date < today) a.push({ t: `Goods given to ${dn} on ${x.date} not yet taken back`, w: "Storekeeper" }); });
+    ((O.st || {}).low || []).forEach(i => a.push({ t: `${i.name} low in the store (${+i.stock || 0} left)`, w: M }));
+    (O.fu || []).forEach(f => f.flags.forEach(x => a.push({ t: `${f.v.plate}: ${x}`, w: M })));
+    (O.fu || []).forEach(f => f.daily.filter(x => x.missing).forEach(x => a.push({ t: `No ${x.missing}-of-day odometer reading for ${f.v.plate} on ${x.day}`, w: (R.drvById[x.driverId] || {}).name || "Driver" })));
+    if (R.flagged.length) a.push({ t: `${R.flagged.length} flagged visit${R.flagged.length > 1 ? "s" : ""} to review`, w: M });
+    if (R.missed.length) a.push({ t: `${R.missed.length} planned shop visit${R.missed.length > 1 ? "s" : ""} not made – plan again`, w: M });
+    (O.missed || []).forEach(r => a.push({ t: `Return visit to ${(R.shopsById[r.shopId] || {}).name || "?"} missed (due ${r.date})`, w: `${M} and ${(R.drvById[r.driverId] || {}).name || "driver"}` }));
+    (O.callOwner || []).forEach(r => { const s = R.shopsById[r.shopId] || {}; a.push({ t: `Call the owner of ${s.name || "?"}${s.phone ? " (" + s.phone + ")" : ""} – ${r.attempts || 3} visits without the owner`, w: M }); });
+    if (R.pending.length + R.proposed.length) a.push({ t: `${R.pending.length + R.proposed.length} new shop(s) or opening balance(s) waiting for approval`, w: M });
+    if (O.rate && Date.now() - O.rate.at > 7 * 864e5) a.push({ t: `Exchange rate not updated since ${O.rate.date}`, w: M });
+    ["petrol", "diesel"].forEach(f => { if ((d.vouchers || []).some(x => x.date >= R.from && x.date <= R.to && x.fuel === f && !x.price)) a.push({ t: `Set the ${f} price per litre on the Fuel page`, w: M }); });
+    return a;
+  }
+  function closedLine(d, R) {
+    const cl = (d.closes || []).filter(c => c.date >= R.from && c.date <= R.to).sort((a, b) => b.at - a.at);
+    if (R.from === R.to) { const c = cl[0];
+      return c ? `<div class="okb">✓ Day reviewed and closed by <b>${esc(c.by)}</b> at ${esc(hm(c.at, d.tz))}${c.note ? ` – ${esc(c.note)}` : ""}</div>`
+        : R.visits.length ? `<div class="nob">Day not closed: nobody has confirmed reviewing today's cash, returns and flags.</div>` : ""; }
+    const work = [...new Set(R.visits.map(v => v.date))], done = work.filter(day => cl.some(c => c.date === day));
+    return work.length ? `<div class="${done.length === work.length ? "okb" : "nob"}">${done.length} of ${work.length} working days reviewed and closed${work.length > done.length ? ` – not closed: ${esc(work.filter(x => !done.includes(x)).map(x => fmtDay(x, { weekday: "short", day: "numeric" })).join(", "))}` : ""}.</div>` : "";
+  }
+  const dot = c => `<i class="sc ${c[1]}"></i>${esc(c[0])}`;
+  function scoreHtml(d, R) {
+    const S = scorecard(d, R), single = R.from === R.to;
+    return `<h2>Driver scorecard</h2><p class="muted" style="margin:0 0 1mm">Green = in order · amber = partly · red = needs attention.</p>
+      ${S.length ? `<table class="tight sct"><tr><th>Driver</th><th>Shops vs plan</th><th>Cash handed in</th><th>Goods returned</th><th>Odometer</th>${single ? "<th>Location on</th>" : ""}<th>Flags</th></tr>
+        ${S.map(s => `<tr><td><b>${esc(s.p.x.name)}</b></td><td>${dot(s.c.plan)}</td><td>${dot(s.c.cash)}</td><td>${dot(s.c.goods)}</td><td>${dot(s.c.odo)}</td>${single ? `<td>${dot(s.c.loc)}</td>` : ""}<td>${dot(s.c.flags)}</td></tr>`).join("")}</table>` : '<p class="muted">No driver activity.</p>'}`;
+  }
+  function workHtml(d, R) {
+    const W = workTime(d, R), single = R.from === R.to;
+    return `<h2>Working time</h2>${W.length ? `<table class="tight"><tr><th>Driver</th>${single ? "<th>Started</th><th>First shop</th><th>Last shop</th><th>Long stops away from shops (30 min +)</th>" : "<th>Days worked</th><th>Late starts (after " + esc(d.lateStart || "08:15") + ")</th><th>Usual start</th>"}</tr>
+        ${W.map(w => single ? (x => `<tr><td><b>${esc(w.p.x.name)}</b></td><td class="${x.late ? "neg" : ""}">${esc(x.start || "—")}${x.late ? " · late" : ""}</td><td>${esc(x.first || "—")}</td><td>${esc(x.last || "—")}</td><td>${w.long.length ? w.long.map(s => `<span class="neg">${esc(hm(s.from, d.tz))}–${esc(hm(s.to, d.tz))} (${Math.round((s.to - s.from) / 60000)} min)</span>`).join("<br>") : '<span class="muted">none</span>'}</td></tr>`)(w.per[0] || {})
+          : `<tr><td><b>${esc(w.p.x.name)}</b></td><td class="n">${w.per.length}</td><td class="n ${w.lateN ? "neg" : ""}">${w.lateN}</td><td>${esc((s => s.length ? s[Math.floor(s.length / 2)] : "—")(w.per.map(x => x.start).filter(Boolean).sort()))}</td></tr>`).join("")}</table>` : '<p class="muted">No visits.</p>'}`;
+  }
+  function accPage(d, R, title) {
+    const D = debt(d, R), F = fuelCost(d, R), RP = repeats(d, R);
+    return `<div class="pg brk">${header(d, title)}
+      ${RP.length ? `<h2>Repeat problems (3 or more times)</h2><table class="tight"><tr><th>Who</th><th>Problem</th><th class="n">Times</th></tr>${RP.map(r => `<tr><td><b>${esc(r.who)}</b>${r.shop ? ' <span class="muted">shop</span>' : ""}</td><td>${esc(r.what)}</td><td class="n neg">${r.n}</td></tr>`).join("")}</table>` : ""}
+      <div class="two"><div><h2>Money owed by shops</h2>
+        <p>Sales <b>${money(D.sale, "USD")}</b> − cash collected <b>${money(D.col, "USD")}</b>: the amount owed by shops went <b class="${D.change > 0 ? "neg" : ""}">${D.change > 0 ? "up" : D.change < 0 ? "down" : "neither up nor down"}${D.change ? " by " + money(Math.abs(D.change), "USD") : ""}</b> in this period.</p>
+        <table class="tight"><tr><th>Since last payment</th><th class="n">Shops</th><th class="n">Owed</th></tr>${D.b.map(x => `<tr><td>${esc(x.l)}</td><td class="n">${x.n}</td><td class="n ${x.l.startsWith("Over") && x.usd ? "neg" : ""}">${money(x.usd, "USD")}</td></tr>`).join("")}</table>
+        ${D.old.length ? `<p class="muted" style="margin:1mm 0 0">Longest without paying: ${esc(D.old.slice(0, 5).map(r => `${r.s.name} ${money(r.owed, "USD")}`).join(" · "))}</p>` : ""}</div>
+      <div><h2>Fuel cost</h2>
+        <p class="muted" style="margin:0 0 1mm">Price per litre: petrol ${F.prices.petrol ? `<b>${money(F.prices.petrol.price, "USD")}</b> (since ${esc(fmtDay(F.prices.petrol.date))})` : "<b>not set</b>"} · diesel ${F.prices.diesel ? `<b>${money(F.prices.diesel.price, "USD")}</b> (since ${esc(fmtDay(F.prices.diesel.date))})` : "<b>not set</b>"}</p>
+        ${F.rows.length ? `<table class="tight"><tr><th>Vehicle</th><th class="n">Litres</th><th class="n">Price / L</th><th class="n">Cost</th><th class="n">Per km</th><th class="n">Per carton</th></tr>
+          ${F.rows.map(r => `<tr><td><b>${esc(r.v.plate)}</b> <span class="muted">${esc(r.fuel || "")}</span></td><td class="n">${r.litres}</td><td class="n">${r.prices.length ? r.prices.map(x => money(x, "USD")).join(", ") : "—"}</td><td class="n">${r.priced || r.cost ? money(r.cost, "USD") : "—"}</td><td class="n">${r.perKm != null ? money(r.perKm, "USD") : "—"}</td><td class="n">${r.perCtn != null ? money(r.perCtn, "USD") : "—"}</td></tr>`).join("")}
+          <tr class="tot"><td>Total</td><td></td><td></td><td class="n">${money(F.tot, "USD")}</td><td></td><td class="n">${F.perCtn != null ? money(F.perCtn, "USD") : "—"}</td></tr></table>` : '<p class="muted">No fuel vouchers in this period.</p>'}</div></div>
+      ${footer(d)}</div>`;
+  }
+
   // plain-language status for each driver and the whole team
   const list3 = a => a.length <= 3 ? a.join(", ") : a.slice(0, 3).join(", ") + " and " + (a.length - 3) + " more";
   function driverNotes(R, p, d) {
@@ -304,6 +464,9 @@
 .rpt h1{font-size:20px;margin:0 0 1mm}.rpt h1 em{color:${RED};font-style:normal}
 .rpt h2{font-size:13px;margin:6mm 0 2mm;padding-left:2.5mm;border-left:3px solid ${RED}}
 .rpt .sub{color:${MUTE};margin:0 0 4mm}
+.rpt ol.act{margin:1mm 0 2mm;padding-left:6mm}.rpt ol.act li{margin:0 0 1mm}.rpt ol.act .who{display:inline-block;background:#fdecec;color:${RED};font-weight:700;border-radius:1.5mm;padding:0 1.5mm;font-size:9.5px;margin-left:1mm}
+.rpt .okb{border:1.5px solid #1e7b3a;background:#eaf6ee;color:#14532d;border-radius:2mm;padding:2mm 3mm;margin:2mm 0}.rpt .nob{border:1.5px solid ${RED};background:#fdecec;color:${RED};border-radius:2mm;padding:2mm 3mm;margin:2mm 0;font-weight:700}
+.rpt .okt{color:#1e7b3a;font-weight:700}.rpt i.sc{display:inline-block;width:2.6mm;height:2.6mm;border-radius:50%;background:#c9cdd3;margin-right:1.5mm;vertical-align:-.3mm}.rpt i.sc.g{background:#1e9e4a}.rpt i.sc.a{background:#e8a317}.rpt i.sc.r{background:${RED}}
 .rpt .kp{display:grid;grid-template-columns:repeat(4,1fr);gap:2.5mm;margin:3mm 0}
 .rpt .kp div{background:#f6f6f7;border-radius:2mm;padding:2.5mm 3mm}.rpt .kp small{display:block;color:${MUTE};font-size:9.5px}
 .rpt .kp b{font-size:14px}.rpt .kp .hl{background:${INK};color:#fff}.rpt .kp .hl small{color:#cfd2d6}.rpt .kp .rd{background:#fdecec}.rpt .kp .rd b{color:${RED}}
@@ -394,11 +557,18 @@
       ${(q => q ? `<div style="border:1.5px solid #e8a317;background:#fff8e6;border-radius:2mm;padding:3mm 4mm;margin:3mm 0"><b style="font-size:11pt">${esc(q.head)}</b><p style="margin:1.5mm 0 0">${esc(q.body)}</p></div>` : "")(quiet(d, R))}
       <div class="kp"><div><small>Shops visited / planned</small><b>${R.visitedPlanned} / ${R.planned}</b></div><div><small>Sales</small><b>${esc(curTxt(R.sale))}</b></div><div class="hl"><small>Cash collected</small><b>${esc(curTxt(R.collected))}</b></div><div><small>Cartons sold</small><b>${R.cartons}</b></div>
         <div><small>Handed in to office</small><b>${esc(curTxt(R.handed))}</b></div><div class="${CUR.some(c => R.withDrivers[c] > 0) ? "rd" : ""}"><small>Cash still with drivers</small><b>${CUR.filter(c => R.withDrivers[c]).map(c => money(R.withDrivers[c], c)).join(" + ") || "$0"}</b></div><div><small>Owed by all shops (now)</small><b>${esc(curTxt(R.owedAll))}</b></div><div><small>Flagged / unplanned visits</small><b>${R.flagged.length} / ${R.unplanned.length}</b></div></div>
+      ${closedLine(d, R)}
+      ${(A => A.length ? `<h2>Needs action (${A.length})</h2><ol class="act">${A.slice(0, 12).map(x => `<li>${esc(x.t)} <span class="who">→ ${esc(x.w)}</span></li>`).join("")}${A.length > 12 ? `<li class="muted">and ${A.length - 12} more – see the following pages</li>` : ""}</ol>` : `<h2>Needs action</h2><p class="okt">Nothing needs action.</p>`)(actions(d, R))}
+      ${scoreHtml(d, R)}
       <h2>Summary</h2><div class="sum"><p>${esc(overall(R))}</p>
         ${R.perDriver.map(p => { const n = driverNotes(R, p, d); return `<div class="drv"><b><i class="${n.ok ? "" : "w"}"></i>${esc(p.x.name)}</b>${notesHtml(n)}</div>`; }).join("") || '<p class="muted">No driver activity.</p>'}</div>
+      ${footer(d)}</div>
+    <div class="pg brk">${header(d, title)}
+      <h2>Compared with before</h2>${compareHtml(compare(d, R))}
       <h2>Trend${R.trend.length > 1 ? `: ${esc(rangeTxt(R.trend[0].day, R.trend[R.trend.length - 1].day))}` : ""}</h2>${chart(R.trend)}
       <h2>Drivers</h2><table><tr><th>Driver</th><th class="n">Visited / planned</th><th class="n">Cartons</th><th class="n">Sales</th><th class="n">Collected</th>${d.tracks && R.from === R.to ? "<th>Tracking</th>" : ""}</tr>
         ${R.perDriver.map(p => `<tr><td><b>${esc(p.x.name)}</b>${p.flagged ? `<span class="tag">${p.flagged} flagged</span>` : ""}</td><td class="n">${p.done} / ${p.planned}${p.n > p.done ? ` <span class="muted">(+${p.n - p.done})</span>` : ""}</td><td class="n">${p.ctn}</td><td class="n">${esc(curTxt(p.sale))}</td><td class="n">${esc(curTxt(p.col))}</td>${d.tracks && R.from === R.to ? `<td>${esc(p.track)}${p.gaps.length ? `<br><span class="neg">gaps ${esc(p.gaps.join(", "))}</span>` : ""}</td>` : ""}</tr>`).join("") || '<tr><td colspan="6" class="muted">No driver activity.</td></tr>'}</table>
+      ${workHtml(d, R)}
       ${footer(d)}</div>
     <div class="pg brk">${header(d, title)}
       <h2>Cash reconciliation</h2><p class="muted" style="margin:0 0 1mm">Cash collected from shops compared with cash handed in at the office for the same period. Red = still with the driver.</p>
@@ -413,6 +583,7 @@
           <td>${v.void ? '<span class="neg">Cancelled</span>' : `Sale ${money(b.sale, v.currency)} → ${money(v.sale, v.currency)}<br>Cash ${money(b.collected, v.currency)} → ${money(v.collected, v.currency)}${(+b.cartons || 0) !== (+v.cartons || 0) ? `<br>Cartons ${b.cartons || 0} → ${v.cartons || 0}` : ""}`}</td><td>${esc(e.reason || v.reason || "")}<br><span class="muted">${esc(e.by || "")}</span></td></tr>`; }).join("")}</table>` : ""}
       <h2>Waiting for office action (${R.pending.length + R.proposed.length})</h2>${list([...R.pending.map(s => `<tr><td>New shop</td><td><b>${esc(s.name)}</b></td><td>added by ${esc((R.drvById[s.addedBy] || {}).name || "?")}</td></tr>`), ...R.proposed.map(s => `<tr><td>Opening balance</td><td><b>${esc(s.name)}</b> ${esc(money(s.proposedBalance.amount, s.proposedBalance.currency))}</td><td>entered by ${esc((R.drvById[s.proposedBalance.by] || {}).name || "?")}</td></tr>`)])}
       ${footer(d)}</div>
+    ${accPage(d, R, title)}
     ${opsPage(d, R, title)}
     ${(() => { const ds = R.perDriver.filter(p => p.n || p.planned || p.route); return ds.length ? ds.map((p, i) => driverSheet(d, R, p, true, i === ds.length - 1) + (p.route && R.from === R.to ? routePage(d, R, p) : "")).join("") : `<div class="pg brk">${header(d, title)}${legend()}${footer(d)}</div>`; })()}`;
     return { css: CSS, stats: R, html: `<div class="rpt">${main}</div>` };
@@ -440,6 +611,8 @@
       <h3 style="margin:18px 0 6px;font-size:14px">Trend <span style="font-weight:400;color:${MUTE};font-size:12px">grey = sales, red = cash collected (USD)</span></h3><table width="100%" cellspacing="0">${bars}</table>
       <h3 style="margin:18px 0 6px;font-size:14px">Drivers and cash</h3><table width="100%" cellspacing="0"><tr>${th("Driver")}${th("Visited")}${th("Cartons")}${th("Collected")}${th("Handed in")}${th("Difference")}</tr>
         ${R.perDriver.map(p => "<tr>" + td(`<b>${esc(p.x.name)}</b>${p.gaps.length ? `<br><span style="color:${RED};font-size:11px">location gaps ${esc(p.gaps.join(", "))}</span>` : ""}`) + td(`${p.done}/${p.planned}`) + td(p.ctn) + td(esc(curTxt(p.col))) + td(esc(curTxt(p.handed))) + td(CUR.filter(c => p.diff[c]).map(c => money(p.diff[c], c)).join(" + ") || "0", CUR.some(c => p.diff[c] > 0) ? `color:${RED};font-weight:700` : `color:${OK}`) + "</tr>").join("") || `<tr>${td("No driver activity.")}</tr>`}</table>
+      ${(A => `<p style="font-size:14px;margin:14px 0 4px"><b>Needs action: ${A.length ? `<span style="color:${RED}">${A.length}</span>` : "nothing"}</b></p>${A.length ? `<ol style="margin:0 0 6px;padding-left:20px;font-size:13px">${A.slice(0, 8).map(x => `<li style="margin:0 0 3px">${esc(x.t)} <b style="color:${RED}">→ ${esc(x.w)}</b></li>`).join("")}${A.length > 8 ? `<li style="color:${MUTE}">and ${A.length - 8} more in the attached report</li>` : ""}</ol>` : ""}`)(actions(d, R))}
+      ${(c => c ? `<p style="font-size:13px;margin:4px 0">${c.replace(/<[^>]+>/g, "")}</p>` : "")(closedLine(d, R))}
       <p style="font-size:13px;margin:14px 0 0">Planned shops not visited: <b>${R.missed.length}</b> · Waiting for office approval: <b>${R.pending.length + R.proposed.length}</b></p>
       ${(O => { const sh = O.st.per.reduce((a, x) => a + x.short.length, 0), ff = O.fu.reduce((a, f) => a + f.flags.length, 0);
         return `<p style="font-size:13px;margin:6px 0 0">Store: <b style="color:${sh ? RED : INK}">${sh} stock difference${sh === 1 ? "" : "s"}</b>${O.st.low.length ? ` · <b style="color:${RED}">${O.st.low.length} item(s) low in the store</b>` : ""} · Fuel warnings: <b style="color:${ff ? RED : INK}">${ff}</b> · No-sale visits: <b>${O.nos.length}</b> · Return visits booked: <b>${O.booked.length}</b>${O.missed.length ? `, missed: <b style="color:${RED}">${O.missed.length}</b>` : ""}${O.callOwner.length ? ` · Owners to call: <b style="color:${RED}">${O.callOwner.length}</b>` : ""}${O.rate ? ` · Rate: 1 USD = ${(+O.rate.rate).toLocaleString("en")} SLSH` : ""}</p>`; })(R.ops)}
@@ -449,7 +622,7 @@
     return { html, subject, stats: R };
   }
 
-  const api = { build, email, period, addDays, rangeTxt, TITLE, fuel, stockOf, revState, REASON, SLOT };
+  const api = { build, email, period, addDays, rangeTxt, TITLE, fuel, stockOf, revState, REASON, SLOT, actions, compute };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.MSGReport = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -571,7 +571,9 @@
     "Start-of-day reading first": "Marka hore akhriska bilowga maalinta",
     "Before your first shop, enter the odometer reading of your vehicle with a photo.": "Ka hor tukaanka kowaad, qor akhriska mitirka gaadhigaaga oo sawir la socdo.",
     "Same odometer photo as {d}": "Sawir mitir oo la mid ah kii {d}",
-    "Same slip photo as {d}": "Sawir waraaq oo la mid ah kii {d}"
+    "Same slip photo as {d}": "Sawir waraaq oo la mid ah kii {d}",
+    "Petrol": "Baasiin",
+    "Diesel": "Naafto"
   };
   let lang = "en", chosen = false;
   try { const s = localStorage.getItem("msg-lang"); if (s) { lang = s; chosen = true; } } catch (e) {}

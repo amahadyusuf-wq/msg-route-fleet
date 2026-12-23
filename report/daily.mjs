@@ -80,12 +80,14 @@ const periods = kinds.map(k => ({ kind: k, ...R.period(k, today) }));
 const minFrom = periods.reduce((m, p) => p.from < m ? p.from : m, R.addDays(today, -6));
 const maxTo = periods.reduce((m, p) => p.to > m ? p.to : m, today);
 const [shops, drivers, vehicles, users, routes, visits, handovers, tracks] = await Promise.all([
-  all("shops"), all("drivers"), all("vehicles"), all("users"), range("routes", minFrom, maxTo), range("visits", R.addDays(minFrom, -30), maxTo), range("handovers", minFrom, maxTo), range("tracks", today, today)]);
+  all("shops"), all("drivers"), all("vehicles"), all("users"), range("routes", minFrom, maxTo), range("visits", R.addDays(minFrom, -62), maxTo), range("handovers", minFrom, maxTo), range("tracks", today, today)]);
 // store, fuel, return visits and exchange rate (fuel looks back 60 days for each vehicle's usual km per litre)
 const safe = p => p.catch(e => { console.warn("load", e.message); return []; });
+const [fuelprices, closes] = await Promise.all([safe(all("fuelprices")), safe(range("closes", minFrom, maxTo))]);
 const [items, loads, stock, vouchers, odo, revisits, rates] = await Promise.all([safe(all("items")), safe(range("loads", minFrom, maxTo)), safe(range("stock", minFrom, maxTo)),
   safe(range("vouchers", R.addDays(minFrom, -60), maxTo)), safe(range("odo", R.addDays(minFrom, -60), maxTo)), safe(range("revisits", R.addDays(minFrom, -30), R.addDays(maxTo, 60))), safe(all("rates"))]);
-const extra = { items, loads, stock, vouchers, odo, revisits, rates, today };
+const cfgv = k => (cfg.match(new RegExp(k + ':\\s*"([^"]*)"')) || [])[1];
+const extra = { items, loads, stock, vouchers, odo, revisits, rates, fuelprices, closes, today, officeLabel: cfgv("OFFICE_LABEL") || "Management", lateStart: cfgv("LATE_START") || "08:15" };
 
 const OWNER_ONLY = /REPORTS_OWNER_ONLY:\s*true/.test(cfg);
 const EXTRA = [...(cfg.match(/REPORT_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());
