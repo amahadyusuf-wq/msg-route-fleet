@@ -569,7 +569,9 @@
     "iPhone: keep this page open on the screen (in a holder, on a charger). The screen stays on so your location keeps being recorded. If you switch to another app, recording stops until you come back.": "iPhone: boggan ku hay shaashadda oo furan (meel lagu dhejiyo, oo dabka ku xidhan). Shaashaddu way shidnaanaysaa si goobtaada loo diiwaangeliyo. Haddii aad u wareegto app kale, diiwaangelintu way joogsanaysaa ilaa aad ku soo noqoto.",
     "iPhone: keep this page open on the screen. To stop the screen switching off, go to Settings › Display & Brightness › Auto-Lock and choose Never. If you switch to another app, recording stops until you come back.": "iPhone: boggan ku hay shaashadda oo furan. Si shaashaddu aanay u damin, tag Settings › Display & Brightness › Auto-Lock oo dooro Never. Haddii aad u wareegto app kale, diiwaangelintu way joogsanaysaa ilaa aad ku soo noqoto.",
     "Start-of-day reading first": "Marka hore akhriska bilowga maalinta",
-    "Before your first shop, enter the odometer reading of your vehicle with a photo.": "Ka hor tukaanka kowaad, qor akhriska mitirka gaadhigaaga oo sawir la socdo."
+    "Before your first shop, enter the odometer reading of your vehicle with a photo.": "Ka hor tukaanka kowaad, qor akhriska mitirka gaadhigaaga oo sawir la socdo.",
+    "Same odometer photo as {d}": "Sawir mitir oo la mid ah kii {d}",
+    "Same slip photo as {d}": "Sawir waraaq oo la mid ah kii {d}"
   };
   let lang = "en", chosen = false;
   try { const s = localStorage.getItem("msg-lang"); if (s) { lang = s; chosen = true; } } catch (e) {}

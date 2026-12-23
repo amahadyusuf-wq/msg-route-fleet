@@ -974,6 +974,7 @@ async function photoHash(src) {
 }
 const hashDist = (a, b) => { let n = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { n += x & 1; x >>= 1; } } return n; };
 // the same picture already used for an earlier visit (any shop)
+const dupOdo = (hash, key) => hash ? S.all("odo").find(o => o[key] && hashDist(o[key], hash) <= 1) : null;
 const dupOf = hash => hash ? S.all("visits").find(v => v.phash && !v.void && hashDist(v.phash, hash) <= 3) : null;
 function camInput(name, label) {
   return inAppCam() ? `<label class="photo">${label}<button type="button" class="btn camb" data-cam="${name}">📷 ${t("Take photo")}</button></label>`
@@ -1325,7 +1326,9 @@ function odoForm(kind) {
     if (!ph) return toast(t("Take a photo of the odometer first."));
     if (last && km < +last.km && !f.note.trim()) return toast(t("This is lower than the last reading ({k} km). Check it, or explain in the note.", { k: last.km }));
     const id = "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: vid, kind, km, note: f.note.trim(), photo: true });
+    const dp = dupOdo(ph.hash, "phash");
+    S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: vid, kind, km, note: f.note.trim(), photo: true, phash: ph.hash || null, cam: ph.cam || "file",
+      ...(dp ? { dupPhoto: { id: dp.id, date: dp.date, kind: dp.kind } } : {}) });
     S.savePhoto("odo-" + id, { img: ph.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: ph.takenAt });
     closeModal(); toast(t("Reading saved")); VIEWS[view](); };
 }
@@ -1343,7 +1346,9 @@ function fillForm(x) {
     const km = +f.km, litres = +f.litres;
     if (last && km < +last.km) return toast(t("This is lower than the last reading ({k} km). Check it.", { k: last.km }));
     const id = "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: x.vehicleId, kind: "fuel", km, litres, voucherId: x.id, photo: true });
+    const dp = dupOdo(a.hash, "phash"), ds = dupOdo(b.hash, "slipHash");
+    S.upsert("odo", { id, date: S.today(), at: Date.now(), driverId: user.id, vehicleId: x.vehicleId, kind: "fuel", km, litres, voucherId: x.id, photo: true, phash: a.hash || null, slipHash: b.hash || null, cam: a.cam || "file",
+      ...(dp ? { dupPhoto: { id: dp.id, date: dp.date, kind: dp.kind } } : {}), ...(ds ? { dupSlip: { id: ds.id, date: ds.date } } : {}) });
     S.upsert("vouchers", { id: x.id, status: "filled", filled: { litres, km, at: Date.now(), odoId: id } });
     S.savePhoto("odo-" + id, { img: a.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: a.takenAt });
     S.savePhoto("slip-" + id, { img: b.img, driverId: user.id, date: S.today(), at: Date.now(), takenAt: b.takenAt });
@@ -1381,7 +1386,7 @@ function fuelView() {
       <td>${x.status === "filled" ? `✓ ${esc(x.filled.litres)} L · ${esc(x.filled.km)} km<br><button class="btn ghost sm" data-act="photo" data-id="slip-${esc(x.filled.odoId)}" data-title="${t("Slip")} ${esc(x.no)}">${t("Slip")}</button> <button class="btn ghost sm" data-act="photo" data-id="odo-${esc(x.filled.odoId)}" data-title="${t("Odometer")} ${esc(x.no)}">${t("Odometer")}</button>` : `<small class="offtag">${t("Not confirmed yet")}</small>`}</td><td>${esc(x.by || "")}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">${t("No vouchers yet.")}</td></tr>`}</tbody></table>
     <h2>${t("Odometer readings")}</h2>
     <table class="tbl stack"><thead><tr><th>${t("Date")}</th><th>${t("Vehicle")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Km")}</th><th>${t("Photo")}</th></tr></thead><tbody>
-    ${odo.slice(0, 60).map(o => `<tr><td>${esc(o.date)} ${esc(new Date(o.at).toTimeString().slice(0, 5))}</td><td>${pl(o.vehicleId)}</td><td>${dn(o.driverId)}</td><td>${t(o.kind === "start" ? "Start of day" : o.kind === "end" ? "End of day" : "Fill-up")}${o.litres ? " · " + esc(o.litres) + " L" : ""}${o.note ? `<br><small>${esc(o.note)}</small>` : ""}</td><td class="num">${esc(o.km)}</td>
+    ${odo.slice(0, 60).map(o => `<tr><td>${esc(o.date)} ${esc(new Date(o.at).toTimeString().slice(0, 5))}</td><td>${pl(o.vehicleId)}</td><td>${dn(o.driverId)}</td><td>${t(o.kind === "start" ? "Start of day" : o.kind === "end" ? "End of day" : "Fill-up")}${o.litres ? " · " + esc(o.litres) + " L" : ""}${o.note ? `<br><small>${esc(o.note)}</small>` : ""}${o.dupPhoto ? `<br><small class="offtag">⚑ ${t("Same odometer photo as {d}", { d: esc(o.dupPhoto.date) })}</small>` : ""}${o.dupSlip ? `<br><small class="offtag">⚑ ${t("Same slip photo as {d}", { d: esc(o.dupSlip.date) })}</small>` : ""}</td><td class="num">${esc(o.km)}</td>
       <td>${o.photo ? `<button class="btn ghost sm" data-act="photo" data-id="odo-${esc(o.id)}" data-title="${pl(o.vehicleId)} · ${esc(o.km)} km">${t("View")}</button>` : "—"}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No readings yet.")}</td></tr>`}</tbody></table>
   </div>`;
   $("#fuFrom").onchange = e => { fuelFrom = e.target.value || null; fuelView(); };

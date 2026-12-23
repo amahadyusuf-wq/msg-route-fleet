@@ -154,6 +154,10 @@
       for (let i = 1; i < rd.length; i++) if (+rd[i].km < +rd[i - 1].km && rd[i].date >= from && rd[i].date <= to) flags.push(`Odometer went backwards on ${rd[i].date}: ${rd[i - 1].km} → ${rd[i].km} km`);
       // overnight use: next morning's start reading is higher than the evening's end reading
       for (let i = 1; i < rd.length; i++) { const a = rd[i - 1], b = rd[i]; if (a.kind === "end" && b.kind === "start" && b.date > a.date && b.date >= from && b.date <= to && +b.km - +a.km > 2) flags.push(`${Math.round(+b.km - +a.km)} km driven after hours (end ${a.date} ${a.km} km → start ${b.date} ${b.km} km)`); }
+      rd.filter(o => o.date >= from && o.date <= to).forEach(o => {
+        if (o.dupPhoto) flags.push(`Odometer photo on ${o.date} is the same picture as one from ${o.dupPhoto.date} – reused photo`);
+        if (o.dupSlip) flags.push(`Fuel slip photo on ${o.date} is the same picture as one from ${o.dupSlip.date} – reused slip`);
+      });
       const fills = rd.filter(o => o.kind === "fuel").map(o => {
         const prev = rd.filter(x => x.kind === "fuel" && x.at < o.at).pop();
         const kmSince = prev ? +o.km - +prev.km : null;
