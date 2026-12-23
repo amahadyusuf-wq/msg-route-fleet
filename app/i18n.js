@@ -567,7 +567,9 @@
     "Same photo as an earlier visit ({s}, {d})": "Sawir hore loogu isticmaalay booqasho kale ({s}, {d})",
     "Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on an Android phone, or on the website on an iPhone.": "Booqashooyinka, akhriska mitirka iyo waraaqaha shidaalka waxa lagu qori karaa oo qudha app-ka MSG Route & Fleet ee taleefan Android ah, ama website-ka marka taleefanku iPhone yahay.",
     "iPhone: keep this page open on the screen (in a holder, on a charger). The screen stays on so your location keeps being recorded. If you switch to another app, recording stops until you come back.": "iPhone: boggan ku hay shaashadda oo furan (meel lagu dhejiyo, oo dabka ku xidhan). Shaashaddu way shidnaanaysaa si goobtaada loo diiwaangeliyo. Haddii aad u wareegto app kale, diiwaangelintu way joogsanaysaa ilaa aad ku soo noqoto.",
-    "iPhone: keep this page open on the screen. To stop the screen switching off, go to Settings › Display & Brightness › Auto-Lock and choose Never. If you switch to another app, recording stops until you come back.": "iPhone: boggan ku hay shaashadda oo furan. Si shaashaddu aanay u damin, tag Settings › Display & Brightness › Auto-Lock oo dooro Never. Haddii aad u wareegto app kale, diiwaangelintu way joogsanaysaa ilaa aad ku soo noqoto."
+    "iPhone: keep this page open on the screen. To stop the screen switching off, go to Settings › Display & Brightness › Auto-Lock and choose Never. If you switch to another app, recording stops until you come back.": "iPhone: boggan ku hay shaashadda oo furan. Si shaashaddu aanay u damin, tag Settings › Display & Brightness › Auto-Lock oo dooro Never. Haddii aad u wareegto app kale, diiwaangelintu way joogsanaysaa ilaa aad ku soo noqoto.",
+    "Start-of-day reading first": "Marka hore akhriska bilowga maalinta",
+    "Before your first shop, enter the odometer reading of your vehicle with a photo.": "Ka hor tukaanka kowaad, qor akhriska mitirka gaadhigaaga oo sawir la socdo."
   };
   let lang = "en", chosen = false;
   try { const s = localStorage.getItem("msg-lang"); if (s) { lang = s; chosen = true; } } catch (e) {}

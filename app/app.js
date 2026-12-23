@@ -1018,6 +1018,10 @@ const AVAIL = { "": "—", mornings: "Mornings", afternoons: "Afternoons", eveni
 async function checkIn(shopId) {
   if (Track.off()) return VIEWS[view]();
   if (needCam()) return;
+  // the morning odometer reading comes first (when the driver has a vehicle today)
+  if (myVehicle() && !S.all("odo").some(o => o.driverId === user.id && o.date === S.today() && o.kind === "start"))
+    return modal(`<h2>${t("Start-of-day reading first")}</h2><p class="warnbox">${t("Before your first shop, enter the odometer reading of your vehicle with a photo.")}</p>
+      <div class="btns"><span></span><button class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary" data-act="odo" data-k="start">${t("Start-of-day reading")}</button></div>`);
   const s = S.get("shops", shopId);
   modal(`<p>${t("Getting your location…")}</p>`);
   const p = await freshPos();
