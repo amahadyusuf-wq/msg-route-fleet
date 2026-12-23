@@ -89,7 +89,7 @@ const extra = { items, loads, stock, vouchers, odo, revisits, rates, today };
 
 const OWNER_ONLY = /REPORTS_OWNER_ONLY:\s*true/.test(cfg);
 const EXTRA = [...(cfg.match(/REPORT_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());
-const to = OWNER_ONLY ? [...new Set([...OWNERS, ...EXTRA])] : [...new Set([...OWNERS, ...EXTRA, ...users.filter(u => u.dailyReport && u.email && ["admin", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
+const to = OWNER_ONLY ? [...new Set([...OWNERS, ...EXTRA])] : [...new Set([...OWNERS, ...EXTRA, ...users.filter(u => u.dailyReport && u.email && ["admin", "manager", "viewer", "office"].includes(u.role)).map(u => u.email.toLowerCase())])];
 const tx = SMTP_USER && SMTP_PASS ? nodemailer.createTransport({ service: "gmail", auth: { user: SMTP_USER, pass: SMTP_PASS } }) : null;
 const chrome = ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"].find(c => { try { execFileSync("which", [c], { stdio: "ignore" }); return true; } catch (e) { return false; } });
 
