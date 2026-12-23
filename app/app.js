@@ -857,7 +857,7 @@ function myRouteView() {
     <div class="kpis small"><div class="kpi"><small>${t("Visited")}</small><b>${ids.filter(id => vs.some(x => x.shopId === id)).length}<span>/${ids.length}</span></b></div>
       <div class="kpi"><small>${t("Sales")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div><div class="kpi"><small>${t("Cash collected")}</small><b>${esc(fmtTot(tt, "col"))}</b></div><div class="kpi"><small>${t("Cartons")}</small><b>${tt.cartons}</b></div></div>
     ${S.all("handovers").some(h => h.driverId === user.id) || vs.some(x => +x.collected) ? cashCard() : ""}
-    ${vanCard()}${odoCard()}
+    ${iosNote()}${vanCard()}${odoCard()}
     ${(() => { const rr = revs().filter(x => x.driverId === user.id && ["open", "missed"].includes(x.s.st) && x.date <= S.today()).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
       return rr.length ? `<h3>${t("Come back today")}</h3><ol class="stops">${rr.map(x => { const sh = S.get("shops", x.shopId); return sh ? stopItem(sh, vs, x) : ""; }).join("")}</ol><h3>${t("Today's route")}</h3>` : ""; })()}
     <div class="btns" style="margin:4px 0 12px"><button class="btn" data-act="findshop">${t("Find a shop")}</button><button class="btn" data-act="newshop">${t("+ New shop here")}</button></div>
@@ -949,6 +949,17 @@ function needCam() {
   if (NATIVE) checkAppUpdate();
   return true;
 }
+// iPhone drivers on the website: keep the screen on while the page is open, so location keeps being recorded
+let wakeLk = null;
+async function keepAwake() {
+  if (!camOnly() || NATIVE || !isIOS() || document.hidden || wakeLk || !("wakeLock" in navigator)) return;
+  try { wakeLk = await navigator.wakeLock.request("screen"); wakeLk.addEventListener("release", () => { wakeLk = null; }); } catch (e) { wakeLk = null; }
+}
+document.addEventListener("visibilitychange", keepAwake);
+document.addEventListener("click", keepAwake, { capture: true });
+const iosNote = () => camOnly() && !NATIVE && isIOS() ? `<div class="note small">${"wakeLock" in navigator
+  ? t("iPhone: keep this page open on the screen (in a holder, on a charger). The screen stays on so your location keeps being recorded. If you switch to another app, recording stops until you come back.")
+  : t("iPhone: keep this page open on the screen. To stop the screen switching off, go to Settings › Display & Brightness › Auto-Lock and choose Never. If you switch to another app, recording stops until you come back.")}</div>` : "";
 function nativeShot() {
   if (window.__msgPhoto) return Promise.reject(new Error("busy"));
   return new Promise((res, rej) => { window.__msgPhoto = (ok, data) => { window.__msgPhoto = null; ok ? res(data) : rej(new Error(data)); }; MSGNative.takePhoto(); });
