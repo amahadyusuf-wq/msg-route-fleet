@@ -564,7 +564,8 @@
     "Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on your phone.": "Booqashooyinka, akhriska mitirka iyo waraaqaha shidaalka waxa lagu qori karaa oo qudha app-ka MSG Route & Fleet ee taleefankaaga.",
     "Take photo": "Qaad sawir",
     "Take again": "Mar kale qaad",
-    "Same photo as an earlier visit ({s}, {d})": "Sawir hore loogu isticmaalay booqasho kale ({s}, {d})"
+    "Same photo as an earlier visit ({s}, {d})": "Sawir hore loogu isticmaalay booqasho kale ({s}, {d})",
+    "Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on an Android phone, or on the website on an iPhone.": "Booqashooyinka, akhriska mitirka iyo waraaqaha shidaalka waxa lagu qori karaa oo qudha app-ka MSG Route & Fleet ee taleefan Android ah, ama website-ka marka taleefanku iPhone yahay."
   };
   let lang = "en", chosen = false;
   try { const s = localStorage.getItem("msg-lang"); if (s) { lang = s; chosen = true; } } catch (e) {}

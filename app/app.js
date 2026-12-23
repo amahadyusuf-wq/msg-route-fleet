@@ -939,10 +939,12 @@ async function shrinkPhoto(file, stamp) {
 const CAM_LEVEL = 3;
 const inAppCam = () => NATIVE && !!window.MSGNative && !!MSGNative.nativeLevel && MSGNative.nativeLevel() >= CAM_LEVEL && !!MSGNative.takePhoto;
 const camOnly = () => !!user && user.role === "driver";
+// iPhones: the website's photo button opens the camera straight away (no gallery), so iPhone drivers may use the website
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 // stops a driver who is not on the updated app, and tells him how to get it
 function needCam() {
-  if (!camOnly() || inAppCam()) return false;
-  modal(`<h2>${t("Update needed")}</h2><p class="warnbox">${NATIVE ? t("Photos must now be taken with the app's own camera. Tap Update at the bottom of the screen, install, then open the app again.") : t("Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on your phone.")}</p>
+  if (!camOnly() || inAppCam() || (!NATIVE && isIOS())) return false;
+  modal(`<h2>${t("Update needed")}</h2><p class="warnbox">${NATIVE ? t("Photos must now be taken with the app's own camera. Tap Update at the bottom of the screen, install, then open the app again.") : t("Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on an Android phone, or on the website on an iPhone.")}</p>
     <div class="btns"><span></span><button class="btn primary" data-act="close">${t("OK")}</button></div>`);
   if (NATIVE) checkAppUpdate();
   return true;
@@ -979,7 +981,7 @@ function wireCam(name, stamp, pv, old) {
   const inp = F.querySelector(`[name=${name}]`);
   if (inp && inp.type === "file") inp.onchange = async () => { const fl = inp.files[0]; res = null; if (!fl) return;
     try { const u = URL.createObjectURL(fl), h = await photoHash(u); URL.revokeObjectURL(u);
-      show({ img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now(), hash: h, cam: "file" }); }
+      show({ img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now(), hash: h, cam: isIOS() ? "iphone" : "file" }); }
     catch (e) { toast(t("Could not read the photo. Please take it again.")); } };
   return () => res;
 }
