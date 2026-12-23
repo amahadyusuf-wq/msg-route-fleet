@@ -87,7 +87,7 @@ const [fuelprices, closes] = await Promise.all([safe(all("fuelprices")), safe(ra
 const [items, loads, stock, vouchers, odo, revisits, rates] = await Promise.all([safe(all("items")), safe(range("loads", minFrom, maxTo)), safe(range("stock", minFrom, maxTo)),
   safe(range("vouchers", R.addDays(minFrom, -60), maxTo)), safe(range("odo", R.addDays(minFrom, -60), maxTo)), safe(range("revisits", R.addDays(minFrom, -30), R.addDays(maxTo, 60))), safe(all("rates"))]);
 const cfgv = k => (cfg.match(new RegExp(k + ':\\s*"([^"]*)"')) || [])[1];
-const extra = { items, loads, stock, vouchers, odo, revisits, rates, fuelprices, closes, today, officeLabel: cfgv("OFFICE_LABEL") || "Management", lateStart: cfgv("LATE_START") || "08:15" };
+const extra = { items, loads, stock, vouchers, odo, revisits, rates, fuelprices, closes, today, officeLabel: cfgv("OFFICE_LABEL") || "Management", lateStart: cfgv("LATE_START") || "08:15", closeDay: /CLOSE_DAY:\s*true/.test(cfg) };
 
 const OWNER_ONLY = /REPORTS_OWNER_ONLY:\s*true/.test(cfg);
 const EXTRA = [...(cfg.match(/REPORT_EMAILS:\s*\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([^"]+)"/g)].map(m => m[1].toLowerCase());

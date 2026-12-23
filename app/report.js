@@ -344,7 +344,7 @@
   function actions(d, R) {
     const O = R.ops || {}, M = OFFICE(d), a = [], today = d.today || R.to;
     const cl = (d.closes || []).filter(c => c.date >= R.from && c.date <= R.to);
-    if (R.from === R.to && R.visits.length && !cl.length) a.push({ t: "Review and close the day (cash, returns, flags)", w: M });
+    if (d.closeDay && R.from === R.to && R.visits.length && !cl.length) a.push({ t: "Review and close the day (cash, returns, flags)", w: M });
     R.perDriver.forEach(p => { const owe = CUR.filter(k => (p.diff[k] || 0) > 0.5); if (owe.length) a.push({ t: `${owe.map(k => money(p.diff[k], k)).join(" + ")} collected by ${p.x.name} not yet recorded as handed in`, w: `${M} and ${p.x.name}` });
       p.hs.filter(h => h.disputed).forEach(h => a.push({ t: `${p.x.name} disputes the cash recorded on ${h.date} (${money(h.amount, h.currency)})`, w: M })); });
     ((O.st || {}).per || []).forEach(x => { const dn = (R.drvById[x.driverId] || {}).name || "?";
@@ -363,6 +363,7 @@
     return a;
   }
   function closedLine(d, R) {
+    if (!d.closeDay) return "";
     const cl = (d.closes || []).filter(c => c.date >= R.from && c.date <= R.to).sort((a, b) => b.at - a.at);
     if (R.from === R.to) { const c = cl[0];
       return c ? `<div class="okb">✓ Day reviewed and closed by <b>${esc(c.by)}</b> at ${esc(hm(c.at, d.tz))}${c.note ? ` – ${esc(c.note)}` : ""}</div>`

@@ -404,8 +404,7 @@ function todayView() {
       <div class="kpi"><small>${t("Cartons sold")}</small><b>${tt.cartons}</b></div>
       <div class="kpi"><small>${t("Owed by all shops")}</small><b>${esc(balTotal())}</b></div>
     </div>
-    <div class="two">${closeCard()}${rateCard()}</div>
-    ${revisitCard()}
+    ${C.CLOSE_DAY ? `<div class="two">${closeCard()}${rateCard()}</div>${revisitCard()}` : `<div class="two">${rateCard()}${revisitCard() || "<div></div>"}</div>`}
     <h2>${t("Drivers")}</h2>
     <table class="tbl stack"><thead><tr><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th>${t("Progress")}</th><th class="num">${t("Sales")}</th><th class="num">${t("Collected")}</th><th>${t("Last seen")}</th></tr></thead><tbody>
     ${S.all("drivers").map(d => {
@@ -644,7 +643,7 @@ function exportCSV() {
 function reportData(from, to) {
   return { from, to, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"), visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"),
     items: S.all("items"), loads: S.all("loads"), stock: S.all("stock"), vouchers: S.all("vouchers"), odo: S.all("odo"), revisits: S.all("revisits"), rates: S.all("rates"), fuelprices: S.all("fuelprices"), closes: S.all("closes"),
-    today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now(), officeLabel: C.OFFICE_LABEL || "Management", lateStart: C.LATE_START || "08:15" };
+    today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now(), officeLabel: C.OFFICE_LABEL || "Management", lateStart: C.LATE_START || "08:15", closeDay: !!C.CLOSE_DAY };
 }
 function reportsView() {
   const r = reportsView.st || (reportsView.st = { kind: "daily", ref: S.today(), from: S.today(), to: S.today(), driver: "" });
