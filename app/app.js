@@ -620,7 +620,7 @@ function visitsView() {
     <table class="tbl stack"><thead><tr><th>${t("Time")}</th><th>${t("Shop")}</th><th>${t("Driver")}</th><th>${t("Type")}</th><th class="num">${t("Cartons")}</th><th class="num">${t("Sale")}</th><th class="num">${t("Collected")}</th><th>${t("Distance")}</th><th>${t("Photo")}</th><th>${t("Note")}</th></tr></thead><tbody>
     ${vs.map(v => `<tr class="${v.void ? "voided" : v.flagged ? "flag" : ""}"><td>${esc(v.time)}</td><td><b>${esc((S.get("shops", v.shopId) || {}).name || "?")}</b>${v.unplanned ? `<br><small class="offtag">${t("Unplanned")}</small>` : ""}${v.void ? `<br><small class="offtag">${t("Cancelled by office")}</small>` : (v.edits || []).length ? `<br><small class="offtag">${t("Corrected by office")}</small>` : ""}
       ${isAdminRole() && !v.void ? `<br><button class="btn ghost sm" data-act="fixvisit" data-id="${esc(v.id)}">${t("Correct")}</button> <button class="btn ghost sm" data-act="voidvisit" data-id="${esc(v.id)}">${t("Cancel")}</button>` : ""}</td><td>${esc((S.get("drivers", v.driverId) || {}).name || "?")}</td>
-      <td>${esc(t(KIND[v.kind] || v.kind))}${v.reason ? `<br><small>${esc(t(REASON[v.reason] || v.reason))}</small>` : ""}${v.ownerAway ? `<br><small class="offtag">${t("Received by {n}", { n: esc(v.receivedBy) })}</small>` : ""}${(v.lines || []).length ? `<br><small>${esc(v.lines.map(x => x.qty + " × " + x.name).join(", "))}</small>` : ""}</td><td class="num">${v.cartons || 0}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}${v.cashCur === "SLSH" ? `<br><small>${esc(convNote(v.cashAmt, v.rate))}</small>` : ""}</td>
+      <td>${esc(t(KIND[v.kind] || v.kind))}${v.reason ? `<br><small>${esc(t(REASON[v.reason] || v.reason))}</small>` : ""}${v.ownerAway ? `<br><small class="offtag">${t("Received by {n}", { n: esc(v.receivedBy) })}</small>` : ""}${v.dupPhoto ? `<br><small class="offtag">${t("Same photo as an earlier visit ({s}, {d})", { s: esc((S.get("shops", v.dupPhoto.shopId) || {}).name || "?"), d: esc(v.dupPhoto.date) })}</small>` : ""}${(v.lines || []).length ? `<br><small>${esc(v.lines.map(x => x.qty + " × " + x.name).join(", "))}</small>` : ""}</td><td class="num">${v.cartons || 0}</td><td class="num">${esc(money(v.sale, v.currency))}</td><td class="num">${esc(money(v.collected, v.currency))}${v.cashCur === "SLSH" ? `<br><small>${esc(convNote(v.cashAmt, v.rate))}</small>` : ""}</td>
       <td>${v.dist == null ? "—" : esc(v.dist + " m")}${v.flagged ? " ⚑" : ""}</td>
       <td>${v.photo ? `<button class="btn ghost sm" data-act="photo" data-id="${esc(v.id)}" data-title="${esc((S.get("shops", v.shopId) || {}).name || "")} · ${esc(v.time)}">${t("View")}</button>${v.photoOld ? `<br><small class="offtag">${t("Old photo")}</small>` : ""}` : "—"}</td><td>${esc(v.note)}</td></tr>`).join("") || `<tr><td colspan="10" class="muted">${t("No visits on this day.")}</td></tr>`}
     </tbody></table>
@@ -889,6 +889,7 @@ function findShopForm() {
   $("#fq").oninput = draw; draw();
 }
 async function newShopForm() {
+  if (needCam()) return;
   if (Track.off()) return VIEWS[view]();
   modal(`<p>${t("Getting your location…")}</p>`);
   const p = await getPos();
@@ -934,15 +935,57 @@ async function shrinkPhoto(file, stamp) {
     return c.toDataURL("image/jpeg", 0.6);
   } finally { URL.revokeObjectURL(url); }
 }
-const photoField = () => `<label class="photo">${t("Photo of the shop (required)")}<input type="file" name="photo" accept="image/*" capture="environment" required></label>
-  <img id="pv" class="pv" hidden alt=""><p id="pvOld" class="warnbox small" hidden>${t("This photo is more than {n} minutes old. The office will be notified.", { n: PHOTO_OLD_MIN })}</p>`;
-function wirePhoto(stamp) {
-  let res = null; const inp = $("#f [name=photo]");
-  inp.onchange = async () => { const fl = inp.files[0]; res = null; if (!fl) return;
-    try { res = { img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now() }; $("#pv").src = res.img; $("#pv").hidden = false; $("#pvOld").hidden = Date.now() - res.takenAt < PHOTO_OLD_MIN * 60000; }
+// Drivers' photos come only from the app's own camera (taken now, never from the gallery); the stamp is written straight away.
+const CAM_LEVEL = 3;
+const inAppCam = () => NATIVE && !!window.MSGNative && !!MSGNative.nativeLevel && MSGNative.nativeLevel() >= CAM_LEVEL && !!MSGNative.takePhoto;
+const camOnly = () => !!user && user.role === "driver";
+// stops a driver who is not on the updated app, and tells him how to get it
+function needCam() {
+  if (!camOnly() || inAppCam()) return false;
+  modal(`<h2>${t("Update needed")}</h2><p class="warnbox">${NATIVE ? t("Photos must now be taken with the app's own camera. Tap Update at the bottom of the screen, install, then open the app again.") : t("Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on your phone.")}</p>
+    <div class="btns"><span></span><button class="btn primary" data-act="close">${t("OK")}</button></div>`);
+  if (NATIVE) checkAppUpdate();
+  return true;
+}
+function nativeShot() {
+  if (window.__msgPhoto) return Promise.reject(new Error("busy"));
+  return new Promise((res, rej) => { window.__msgPhoto = (ok, data) => { window.__msgPhoto = null; ok ? res(data) : rej(new Error(data)); }; MSGNative.takePhoto(); });
+}
+// a short fingerprint of the picture (9×8 grey "difference hash"): the same photo used twice gives (almost) the same value
+async function photoHash(src) {
+  const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
+  const c = document.createElement("canvas"); c.width = 9; c.height = 8; const g = c.getContext("2d"); g.drawImage(img, 0, 0, 9, 8);
+  const d = g.getImageData(0, 0, 9, 8).data, gr = i => d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; let bits = "";
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += gr(y * 9 + x) > gr(y * 9 + x + 1) ? "1" : "0";
+  return bits.match(/.{4}/g).map(b => parseInt(b, 2).toString(16)).join("");
+}
+const hashDist = (a, b) => { let n = 0; for (let i = 0; i < 16; i++) { let x = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (x) { n += x & 1; x >>= 1; } } return n; };
+// the same picture already used for an earlier visit (any shop)
+const dupOf = hash => hash ? S.all("visits").find(v => v.phash && !v.void && hashDist(v.phash, hash) <= 3) : null;
+function camInput(name, label) {
+  return inAppCam() ? `<label class="photo">${label}<button type="button" class="btn camb" data-cam="${name}">📷 ${t("Take photo")}</button></label>`
+    : `<label class="photo">${label}<input type="file" name="${name}" accept="image/*" capture="environment" ${camOnly() ? "" : ""} required></label>`;
+}
+// wires a photo field; returns a function giving { img, takenAt, hash, cam } once a photo is taken
+function wireCam(name, stamp, pv, old) {
+  let res = null; const F = $("#f");
+  const show = r => { res = r; const p = $(pv); p.src = r.img; p.hidden = false; if (old) $(old).hidden = r.cam === "app" || Date.now() - r.takenAt < PHOTO_OLD_MIN * 60000; };
+  const btn = F.querySelector(`[data-cam=${name}]`);
+  if (btn) btn.onclick = async () => { btn.disabled = true;
+    try { const raw = await nativeShot(), blob = await (await fetch(raw)).blob();
+      show({ img: await shrinkPhoto(blob, stamp()), takenAt: Date.now(), hash: await photoHash(raw), cam: "app" }); btn.textContent = "📷 " + t("Take again"); }
+    catch (e) { if (!["cancelled", "busy"].includes(e.message)) toast(t("Could not read the photo. Please take it again.")); }
+    btn.disabled = false; };
+  const inp = F.querySelector(`[name=${name}]`);
+  if (inp && inp.type === "file") inp.onchange = async () => { const fl = inp.files[0]; res = null; if (!fl) return;
+    try { const u = URL.createObjectURL(fl), h = await photoHash(u); URL.revokeObjectURL(u);
+      show({ img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now(), hash: h, cam: "file" }); }
     catch (e) { toast(t("Could not read the photo. Please take it again.")); } };
   return () => res;
 }
+const photoField = () => `${camInput("photo", t("Photo of the shop (required)"))}
+  <img id="pv" class="pv" hidden alt=""><p id="pvOld" class="warnbox small" hidden>${t("This photo is more than {n} minutes old. The office will be notified.", { n: PHOTO_OLD_MIN })}</p>`;
+const wirePhoto = stamp => wireCam("photo", stamp, "#pv", "#pvOld");
 function showPhoto(id, title) {
   modal(`<h2>${esc(title || t("Photo"))}</h2><p class="muted">${t("Loading…")}</p>`);
   S.getPhoto(id).then(ph => modal(`<h2>${esc(title || t("Photo"))}</h2>${ph ? `<img class="pvbig" src="${ph.img}" alt=""><p class="muted small">${t("Taken {t}", { t: new Date(ph.takenAt || ph.at).toLocaleString() })}</p>` : `<p class="muted">${t("No photo found.")}</p>`}
@@ -961,6 +1004,7 @@ const BACK = { "": "No need to come back", today: "Later today", tmam: "Tomorrow
 const AVAIL = { "": "—", mornings: "Mornings", afternoons: "Afternoons", evenings: "Evenings" };
 async function checkIn(shopId) {
   if (Track.off()) return VIEWS[view]();
+  if (needCam()) return;
   const s = S.get("shops", shopId);
   modal(`<p>${t("Getting your location…")}</p>`);
   const p = await freshPos();
@@ -1022,7 +1066,8 @@ async function checkIn(shopId) {
     e.preventDefault(); const f = Object.fromEntries(new FormData(F));
     const ph = getPh(); if (!ph) return toast(t("Take a photo of the shop first."));
     if (f.currency === "SLSH" && !rate && (+f.collected > 0 || +f.prev > 0)) return toast(t("No exchange rate set. Ask the office before recording shillings."));
-    const photoOld = Date.now() - ph.takenAt > PHOTO_OLD_MIN * 60000;
+    const photoOld = ph.cam !== "app" && Date.now() - ph.takenAt > PHOTO_OLD_MIN * 60000;
+    const dup = dupOf(ph.hash);
     const sells = ["sale", "delivery"].includes(f.kind);
     let sale = 0, cartons = 0, lines = [];
     if (sells && its.length) {
@@ -1040,7 +1085,8 @@ async function checkIn(shopId) {
     if (firstVisit && +f.prev > 0) S.upsert("shops", { id: shopId, proposedBalance: { amount: +f.prev, currency: f.currency, by: user.id, at: Date.now(), ...(f.currency === "SLSH" ? { rate: rate.rate } : {}) } });
     if (f.kind === "no-sale" && f.avail !== (s.avail || "")) S.upsert("shops", { id: shopId, avail: f.avail, availBy: user.id });
     const v = { date: S.today(), time: nowTime(), driverId: user.id, dev: Device.model, devId: Device.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist,
-      flagged: far || photoOld || (lines.length > 0 && !van.loaded), unplanned, kind: f.kind, sale, cartons, collected, currency: "USD", note: f.note.trim(), photo: true, photoOld,
+      flagged: far || photoOld || !!dup || (lines.length > 0 && !van.loaded), unplanned, phash: ph.hash || null, cam: ph.cam || "file",
+      ...(dup ? { dupPhoto: { visitId: dup.id, shopId: dup.shopId, date: dup.date } } : {}), kind: f.kind, sale, cartons, collected, currency: "USD", note: f.note.trim(), photo: true, photoOld,
       ...(lines.length ? { lines, noLoad: !van.loaded } : {}), ...(f.currency === "SLSH" && cashAmt ? { cashCur: "SLSH", cashAmt, rate: rate.rate } : {}),
       ...(f.kind === "no-sale" ? { reason: f.reason } : {}), ...(away ? { ownerAway: true, receivedBy: f.recv.trim() } : {}) };
     S.addVisit(v);
@@ -1085,13 +1131,8 @@ function rateForm() {
 }
 
 /* ---------- PHOTOS (named, for odometer and fuel slips) ---------- */
-const photoIn = (n, l) => `<label class="photo">${l}<input type="file" name="${n}" accept="image/*" capture="environment" required></label><img id="pv_${n}" class="pv" hidden alt="">`;
-function wireNamed(n, stamp) {
-  let res = null; const inp = $(`#f [name=${n}]`);
-  inp.onchange = async () => { const fl = inp.files[0]; res = null; if (!fl) return;
-    try { res = { img: await shrinkPhoto(fl, stamp()), takenAt: fl.lastModified || Date.now() }; $("#pv_" + n).src = res.img; $("#pv_" + n).hidden = false; } catch (e) { toast(t("Could not read the photo. Please take it again.")); } };
-  return () => res;
-}
+const photoIn = (n, l) => `${camInput(n, l)}<img id="pv_${n}" class="pv" hidden alt="">`;
+const wireNamed = (n, stamp) => wireCam(n, stamp, "#pv_" + n, null);
 
 /* ---------- ITEMS AND STOCK ---------- */
 const items = () => S.all("items").filter(i => i.active !== false).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
@@ -1255,6 +1296,7 @@ function odoCard() {
       <div class="btns"><button class="btn primary sm" data-act="fill" data-id="${esc(x.id)}">${t("Confirm fill-up")}</button></div></div>`).join("")}</div>`;
 }
 function odoForm(kind) {
+  if (needCam()) return;
   const vid = myVehicle(), v = S.get("vehicles", vid) || {}, last = lastOdo(vid);
   modal(`<h2>${kind === "start" ? t("Start-of-day reading") : t("End-of-day reading")}</h2><p class="muted">${t("Vehicle")} ${esc(v.plate || "")}${last ? " · " + t("last reading {k} km", { k: last.km }) : ""}</p>
     <form id="f" class="form"><label>${t("Odometer (km)")}<input name="km" type="number" min="0" step="1" required inputmode="numeric"></label>
@@ -1271,6 +1313,7 @@ function odoForm(kind) {
     closeModal(); toast(t("Reading saved")); VIEWS[view](); };
 }
 function fillForm(x) {
+  if (needCam()) return;
   const v = S.get("vehicles", x.vehicleId) || {}, last = lastOdo(x.vehicleId);
   modal(`<h2>${t("Confirm fill-up")}</h2><p class="muted">${t("Voucher {n}: {l} L", { n: esc(x.no || ""), l: esc(x.litres) })} · ${esc(v.plate || "")}</p>
     <form id="f" class="form"><div class="row"><label>${t("Litres put in")}<input name="litres" type="number" min="0" step="any" required inputmode="decimal" value="${esc(x.litres)}"></label>

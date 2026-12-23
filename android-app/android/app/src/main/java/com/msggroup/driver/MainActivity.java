@@ -35,14 +35,26 @@ import androidx.core.location.LocationManagerCompat;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
+import android.util.Base64;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends BridgeActivity {
     // raise this number whenever the built-in (native) part changes; the app then offers its users an update
-    static final int NATIVE_LEVEL = 2;
+    static final int NATIVE_LEVEL = 3;
 
     private static final int PERM_REQUEST = 7101;
+
+    // the app's own camera: visit, odometer and fuel-slip photos must be taken now, never picked from the gallery
+    private ActivityResultLauncher<Uri> camLauncher;
+    private File camFile;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -56,6 +68,31 @@ public class MainActivity extends BridgeActivity {
             return WindowInsetsCompat.CONSUMED;
         });
         web.addJavascriptInterface(new NativeBridge(web), "MSGNative");
+        camLauncher = registerForActivityResult(new ActivityResultContracts.TakePicture(), ok -> new Thread(() -> deliverPhoto(Boolean.TRUE.equals(ok))).start());
+    }
+
+    // shrink, turn the right way up and hand the new photo to the web app
+    private void deliverPhoto(boolean ok) {
+        try {
+            if (!ok || camFile == null || !camFile.exists() || camFile.length() == 0) { photoDone(false, "cancelled"); return; }
+            String path = camFile.getAbsolutePath();
+            BitmapFactory.Options o = new BitmapFactory.Options(); o.inJustDecodeBounds = true; BitmapFactory.decodeFile(path, o);
+            int s = 1; while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= 1400) s *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options(); o2.inSampleSize = s;
+            Bitmap b = BitmapFactory.decodeFile(path, o2);
+            if (b == null) { photoDone(false, "unreadable"); return; }
+            int or = new ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            int deg = or == ExifInterface.ORIENTATION_ROTATE_90 ? 90 : or == ExifInterface.ORIENTATION_ROTATE_180 ? 180 : or == ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+            if (deg != 0) { Matrix m = new Matrix(); m.postRotate(deg); b = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true); }
+            ByteArrayOutputStream out = new ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 82, out);
+            camFile.delete();
+            photoDone(true, "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+        } catch (Exception e) { photoDone(false, String.valueOf(e.getMessage())); }
+    }
+
+    private void photoDone(final boolean ok, final String data) {
+        final WebView web = bridge.getWebView();
+        web.post(() -> web.evaluateJavascript("window.__msgPhoto && window.__msgPhoto(" + ok + ", " + org.json.JSONObject.quote(data) + ")", null));
     }
 
     // tells the web app the user answered the permission pop-up
@@ -175,6 +212,19 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public int nativeLevel() { return NATIVE_LEVEL; }
+
+        // opens the phone's camera for a new photo (no gallery); the result comes back in window.__msgPhoto
+        @JavascriptInterface
+        public void takePhoto() {
+            runOnUiThread(() -> {
+                try {
+                    File dir = new File(getCacheDir(), "cam"); dir.mkdirs();
+                    camFile = new File(dir, "visit-" + System.currentTimeMillis() + ".jpg");
+                    Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", camFile);
+                    camLauncher.launch(u);
+                } catch (Exception e) { photoDone(false, String.valueOf(e.getMessage())); }
+            });
+        }
 
         // download the newest app file and open Android's install screen
         @JavascriptInterface

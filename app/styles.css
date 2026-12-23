@@ -142,3 +142,4 @@ input.wide{width:100%;box-sizing:border-box}
 .tag.requested{background:#fff4e0;color:#8a5300}.tag.approved{background:#e8f0fe;color:#1a56b8}.tag.issued{background:#fde8e8;color:#b3261e}.tag.received{background:#e6f4ea;color:#1e6b34}.tag.returned{background:#eceff1;color:#37474f}
 small.ok{color:var(--ok);display:block}
 .chk input[type=checkbox]{width:auto;margin-right:6px}
+.camb{display:block;width:100%;margin-top:6px;padding:14px;font-size:16px}

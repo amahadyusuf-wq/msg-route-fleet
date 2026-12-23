@@ -249,7 +249,9 @@
     const far = p.vs.filter(v => v.flagged && v.dist != null && v.dist > (d.radius || 100)), unk = p.vs.filter(v => v.flagged && v.dist == null), old = p.vs.filter(v => v.photoOld);
     if (far.length) warn.push(`${far.length} visit${far.length > 1 ? "s" : ""} recorded away from the shop (${list3(far.map(v => `${(R.shopsById[v.shopId] || {}).name || "?"} ${v.dist} m`))})`);
     if (unk.length) warn.push(`${unk.length} visit${unk.length > 1 ? "s" : ""} with no GPS position`);
-    const other = p.vs.filter(v => v.flagged && !far.includes(v) && !unk.includes(v) && !v.photoOld);
+    const dupP = p.vs.filter(v => v.dupPhoto);
+    if (dupP.length) warn.push(`${dupP.length} photo${dupP.length > 1 ? "s" : ""} already used for an earlier visit (${list3(dupP.map(v => `${(R.shopsById[v.shopId] || {}).name || "?"} = ${(R.shopsById[v.dupPhoto.shopId] || {}).name || "?"} ${v.dupPhoto.date}`))})`);
+    const other = p.vs.filter(v => v.flagged && !far.includes(v) && !unk.includes(v) && !v.photoOld && !v.dupPhoto);
     if (other.length) warn.push(`${other.length} other flagged visit${other.length > 1 ? "s" : ""}`);
     if (old.length) warn.push(`${old.length} old photo${old.length > 1 ? "s" : ""} (taken earlier, not at the visit)`);
     if (p.gaps && p.gaps.length) warn.push(`location gaps ${p.gaps.join(", ")}`);

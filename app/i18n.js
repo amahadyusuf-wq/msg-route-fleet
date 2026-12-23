@@ -558,7 +558,13 @@
     "Store": "Bakhaar",
     "Load": "Alaab",
     "Received by {n}": "Waxa qaatay {n}",
-    "by {n}": "waxa sameeyay {n}"
+    "by {n}": "waxa sameeyay {n}",
+    "Update needed": "Cusbooneysiin ayaa loo baahan yahay",
+    "Photos must now be taken with the app's own camera. Tap Update at the bottom of the screen, install, then open the app again.": "Sawirrada hadda waxa lagu qaadayaa kamarada app-ka oo qudha. Taabo Update xagga hoose ee shaashadda, ku rakib, kadibna mar kale fur app-ka.",
+    "Visits, odometer readings and fuel slips can only be recorded in the MSG Route & Fleet app on your phone.": "Booqashooyinka, akhriska mitirka iyo waraaqaha shidaalka waxa lagu qori karaa oo qudha app-ka MSG Route & Fleet ee taleefankaaga.",
+    "Take photo": "Qaad sawir",
+    "Take again": "Mar kale qaad",
+    "Same photo as an earlier visit ({s}, {d})": "Sawir hore loogu isticmaalay booqasho kale ({s}, {d})"
   };
   let lang = "en", chosen = false;
   try { const s = localStorage.getItem("msg-lang"); if (s) { lang = s; chosen = true; } } catch (e) {}
