@@ -312,7 +312,17 @@ function mapView() {
   rpPanel();
 }
 /* ---------- ROUTE REPLAY: a driver's route on any day, with times ---------- */
-let RP = { driverId: "", date: "", pts: null, idx: 0, play: null }, rpMarker = null;
+let RP = { driverId: "", date: "", pts: null, t: 0, play: null }, rpMarker = null;
+const RP_GAP = 10 * 60000;   // more than 10 minutes between two saved points = a stop or a gap
+// Stops and gaps: under 150 m between the two points = the driver stood still; further = the phone sent nothing on the way.
+function rpGaps(a) { const g = []; for (let i = 0; i < a.length - 1; i++) { const p = a[i], q = a[i + 1];
+  if (q.at - p.at > RP_GAP) g.push({ i, from: p.at, to: q.at, stop: distM(p.lat, p.lng, q.lat, q.lng) < 150 }); } return g; }
+const gapText = g => t(g.stop ? "Stopped {a}–{b}" : "No signal {a}–{b}", { a: hmT(g.from), b: hmT(g.to) });
+// Where the driver was at time ts: between two close points the marker glides; in a stop or gap it waits at the last point.
+function rpAt(ts) { const a = RP.pts; let i = 0; while (i < a.length - 1 && a[i + 1].at <= ts) i++;
+  const p = a[i], q = a[i + 1]; if (!q || ts <= p.at) return { lat: p.lat, lng: p.lng };
+  if (q.at - p.at > RP_GAP) return { lat: p.lat, lng: p.lng, gap: RP.gaps.find(g => g.i === i) };
+  const f = (ts - p.at) / (q.at - p.at); return { lat: p.lat + (q.lat - p.lat) * f, lng: p.lng + (q.lng - p.lng) * f }; }
 const hmT = ts => new Date(ts).toTimeString().slice(0, 5);
 function nearestPt(arr, ll) { let best = arr[0], bd = Infinity; arr.forEach(p => { const d = (p.lat - ll.lat) ** 2 + (p.lng - ll.lng) ** 2; if (d < bd) { bd = d; best = p; } }); return best; }
 // an invisible wide line on top of a route: tap it to see the time at that point
@@ -327,18 +337,22 @@ function rpPanel() {
       <input type="date" id="rpDate" value="${RP.date || S.today()}" max="${S.today()}">
       <button class="btn sm primary" data-act="rpshow">${t("Show route")}</button>${RP.pts ? `<button class="btn sm" data-act="rpclear">${t("Clear")}</button>` : ""}</div>
     ${RP.pts === undefined ? `<p class="muted small">${t("Loading…")}</p>` : RP.pts && !n ? `<p class="muted small">${t("No location was saved for this driver on this day.")}</p>` : n ? `
-      <div class="rps"><button class="btn sm" data-act="rpplay">${RP.play ? "❚❚" : "▶"}</button><input type="range" id="rpSlide" min="0" max="${n - 1}" value="${RP.idx}"><b id="rpTime">${hmT(RP.pts[RP.idx].at)}</b></div>
+      <div class="rps"><button class="btn sm" data-act="rpplay">${RP.play ? "❚❚" : "▶"}</button><input type="range" id="rpSlide" min="${RP.pts[0].at}" max="${RP.pts[n - 1].at}" step="60000" value="${RP.t}"><b id="rpTime">${hmT(RP.t)}</b></div>
+      <p class="small" id="rpNote"></p>
+      ${RP.gaps.length ? `<p class="muted small">${t("Stops and gaps")}: ${RP.gaps.map(gapText).join(" · ")}</p>` : ""}
       <p class="muted small">${t("{a}–{b}. Drag the slider or press ▶ to follow the route; tap the red line to see the time at any point.", { a: hmT(RP.pts[0].at), b: hmT(RP.pts[n - 1].at) })}</p>`
       : `<p class="muted small">${t("Pick a driver and a day to see the route with times.")}</p>`}`;
-  const sl = $("#rpSlide"); if (sl) sl.oninput = e => { rpStop(); rpMove(+e.target.value); };
+  const sl = $("#rpSlide"); if (sl) { sl.oninput = e => { rpStop(); rpMove(+e.target.value); }; rpMove(RP.t); }
 }
-function rpMove(i) { RP.idx = i; const p = RP.pts[i]; if (rpMarker) rpMarker.setLatLng([p.lat, p.lng]).setTooltipContent(hmT(p.at));
-  const tm = $("#rpTime"); if (tm) tm.textContent = hmT(p.at); const sl = $("#rpSlide"); if (sl && +sl.value !== i) sl.value = i; }
+function rpMove(ts) { RP.t = ts; const p = rpAt(ts); if (rpMarker) rpMarker.setLatLng([p.lat, p.lng]).setTooltipContent(hmT(ts));
+  const tm = $("#rpTime"); if (tm) tm.textContent = hmT(ts); const sl = $("#rpSlide"); if (sl && +sl.value !== ts) sl.value = ts;
+  const nt = $("#rpNote"); if (nt) { nt.textContent = p.gap ? gapText(p.gap) + (p.gap.stop ? "" : " – " + t("the phone sent no location")) : ""; nt.className = "small" + (p.gap && !p.gap.stop ? " bad" : " muted"); } }
 function rpStop() { if (RP.play) { clearInterval(RP.play); RP.play = null; const b = $('[data-act="rpplay"]'); if (b) b.textContent = "▶"; } }
 async function rpLoad() {
-  rpStop(); RP.driverId = $("#rpDrv").value; RP.date = $("#rpDate").value || S.today(); RP.pts = undefined; RP.idx = 0; rpPanel();
+  rpStop(); RP.driverId = $("#rpDrv").value; RP.date = $("#rpDate").value || S.today(); RP.pts = undefined; RP.t = 0; rpPanel();
   try { const arr = RP.date === S.today() ? S.all("tracks").filter(p => p.driverId === RP.driverId && p.date === RP.date) : await S.trackDay(RP.driverId, RP.date);
     RP.pts = arr.filter(p => p.lat != null).sort((a, b) => a.at - b.at); } catch (e) { RP.pts = []; toast(e.message); }
+  RP.gaps = rpGaps(RP.pts); RP.t = RP.pts.length ? RP.pts[0].at : 0;
   drawMapLayers(); rpPanel();
   if (RP.pts.length && map) map.fitBounds(RP.pts.map(p => [p.lat, p.lng]), { padding: [30, 30], maxZoom: 16 });
 }
@@ -358,11 +372,17 @@ function drawMapLayers() {
   Object.values(byDriver).forEach(arr => { arr.sort((a, b) => a.at - b.at); if (arr.length > 1) { L.polyline(arr.map(p => [p.lat, p.lng]), { color: "#1f6feb", weight: 3, opacity: .6, dashArray: "6 6" }).addTo(layers); timeLine(arr).addTo(layers); } });
   rpMarker = null;
   if (!mine && RP.pts && RP.pts.length) {   // the route being replayed: red line, a time every 30 minutes, and a moving marker
-    const a = RP.pts; L.polyline(a.map(p => [p.lat, p.lng]), { color: "#e31e24", weight: 4, opacity: .85 }).addTo(layers); timeLine(a).addTo(layers);
+    const a = RP.pts; let run = [a[0]];
+    a.slice(1).forEach((p, k) => { const prev = a[k];
+      if (p.at - prev.at > RP_GAP) { if (run.length > 1) L.polyline(run.map(x => [x.lat, x.lng]), { color: "#e31e24", weight: 4, opacity: .85 }).addTo(layers);
+        L.polyline([[prev.lat, prev.lng], [p.lat, p.lng]], { color: "#8a99a8", weight: 3, opacity: .8, dashArray: "4 7" }).addTo(layers); run = [p]; } else run.push(p); });
+    if (run.length > 1) L.polyline(run.map(x => [x.lat, x.lng]), { color: "#e31e24", weight: 4, opacity: .85 }).addTo(layers);
+    timeLine(a).addTo(layers);
+    (RP.gaps || []).forEach(g => L.marker([a[g.i].lat, a[g.i].lng], { interactive: false, icon: L.divIcon({ className: "rptick rpgap" + (g.stop ? "" : " ns"), html: `<span>${esc(gapText(g))}</span>`, iconSize: null }) }).addTo(layers));
     let slot = -1; a.forEach(p => { const sl = Math.floor(p.at / 1800000); if (sl === slot) return; slot = sl;
       L.marker([p.lat, p.lng], { interactive: false, icon: L.divIcon({ className: "rptick", html: `<span>${hmT(p.at)}</span>`, iconSize: null }) }).addTo(layers); });
-    const q = a[Math.min(RP.idx, a.length - 1)];
-    rpMarker = L.circleMarker([q.lat, q.lng], { radius: 9, color: "#fff", weight: 3, fillColor: "#1f6feb", fillOpacity: 1 }).bindTooltip(hmT(q.at), { permanent: true, direction: "top" }).addTo(layers);
+    const ts = RP.t || a[0].at, q = rpAt(ts);
+    rpMarker = L.circleMarker([q.lat, q.lng], { radius: 9, color: "#fff", weight: 3, fillColor: "#1f6feb", fillOpacity: 1 }).bindTooltip(hmT(ts), { permanent: true, direction: "top" }).addTo(layers);
   }
   S.all("positions").filter(p => !mine || p.driverId === user.id).forEach(p => {
     const d = S.get("drivers", p.driverId); if (!d) return;
@@ -1549,9 +1569,10 @@ document.addEventListener("click", async e => {
     case "hok": S.confirmHandover(id, { confirmed: true, confirmedAt: Date.now() }).then(() => toast(t("Thank you – confirmed"))); break;
     case "hno": disputeForm(S.get("handovers", id)); break;
     case "savepdf": printReport(true); break;
-    case "rpclear": rpStop(); RP.pts = null; RP.idx = 0; drawMapLayers(); rpPanel(); break;
-    case "rpplay": if (RP.play) rpStop(); else if (RP.pts && RP.pts.length) { if (RP.idx >= RP.pts.length - 1) rpMove(0);
-      RP.play = setInterval(() => { if (!RP.pts || RP.idx >= RP.pts.length - 1) return rpStop(); rpMove(RP.idx + 1); }, 350); const b = $('[data-act="rpplay"]'); if (b) b.textContent = "❚❚"; } break;
+    case "rpclear": rpStop(); RP.pts = null; RP.t = 0; drawMapLayers(); rpPanel(); break;
+    case "rpplay": if (RP.play) rpStop(); else if (RP.pts && RP.pts.length) { const end = RP.pts[RP.pts.length - 1].at; if (RP.t >= end) rpMove(RP.pts[0].at);
+      // one minute every 0.15 s while driving; stops and gaps pass five times faster
+      RP.play = setInterval(() => { if (!RP.pts || RP.t >= end) return rpStop(); rpMove(Math.min(end, RP.t + (rpAt(RP.t).gap ? 300000 : 60000))); }, 150); const b = $('[data-act="rpplay"]'); if (b) b.textContent = "❚❚"; } break;
     case "devask": try { await S.device.request(Device); toast(t("Request sent to the office")); } catch (e) { toast(e.message); } break;
     case "devretry": devCheck(); break;
     case "devok": confirmBox(t("Approve this phone? The driver's old phone will stop working."), () => S.device.approve(id).then(() => toast(t("Phone approved")))); break;

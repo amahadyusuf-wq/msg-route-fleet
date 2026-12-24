@@ -143,3 +143,6 @@ input.wide{width:100%;box-sizing:border-box}
 small.ok{color:var(--ok);display:block}
 .chk input[type=checkbox]{width:auto;margin-right:6px}
 .camb{display:block;width:100%;margin-top:6px;padding:14px;font-size:16px}
+
+.rpgap span{border-color:#8a99a8;color:#4a5563;transform:translate(6px,6px)}.rpgap.ns span{border-color:#b3261e;color:#b3261e;background:#fff3f2}
+#rpNote.bad{color:#b3261e;font-weight:600}
