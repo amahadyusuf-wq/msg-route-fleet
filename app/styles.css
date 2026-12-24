@@ -146,3 +146,4 @@ small.ok{color:var(--ok);display:block}
 
 .rpgap span{border-color:#8a99a8;color:#4a5563;transform:translate(6px,6px)}.rpgap.ns span{border-color:#b3261e;color:#b3261e;background:#fff3f2}
 #rpNote.bad{color:#b3261e;font-weight:600}
+.carpin{font-size:18px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}.carl{margin-right:6px}

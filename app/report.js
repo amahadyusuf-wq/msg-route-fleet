@@ -36,7 +36,8 @@
     if (!pts.length) return null;
     let m = 0, moving = 0;
     for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], dist = hav(a, b), dt = (b.at - a.at) / 1000;
-      if (dt > 0 && dist / dt < 42) { m += dist; if (dist / dt > 1 && dt < 900) moving += dt; } }
+      // distance counts only stretches at driving speed (10 km/h or more): walking to shops on foot is left out
+      if (dt > 0 && dist / dt < 42) { if (dist / dt >= 2.78) m += dist; if (dist / dt > 1 && dt < 900) moving += dt; } }
     // a stop: 10 minutes or more within about 120 m of the same place
     const stops = []; let i = 0;
     while (i < pts.length) { let j = i; while (j + 1 < pts.length && hav(pts[i], pts[j + 1]) < 120) j++;

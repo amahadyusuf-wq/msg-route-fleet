@@ -297,7 +297,7 @@ function mapView() {
       <h3>${t("Drivers")}</h3><div id="drvList"></div>
       ${user.role !== "driver" ? '<div id="rpBox"></div>' : ""}
       <h3>${t("Legend")}</h3>
-      <div class="legend"><span class="dot done"></span>${t("Visited today")}<span class="dot planned"></span>${t("Planned, not yet visited")}<span class="dot none"></span>${t("Not on today's routes")}<span class="dot drv"></span>${t("Driver position")}<span class="trail"></span>${t("Today's trail")}</div>
+      <div class="legend"><span class="dot done"></span>${t("Visited today")}<span class="dot planned"></span>${t("Planned, not yet visited")}<span class="dot none"></span>${t("Not on today's routes")}<span class="dot drv"></span>${t("Driver position")}<span class="trail"></span>${t("Today's trail")}<span class="carl">🚗</span>${t("Where the car was left (estimated)")}</div>
       <p class="muted small">${t("Drivers using the MSG Route & Fleet app are tracked continuously during work. In a browser, location is only sent while the page is open.")}</p>
     </aside>
   </div>`;
@@ -317,6 +317,15 @@ const RP_GAP = 10 * 60000;   // more than 10 minutes between two saved points = 
 // Stops and gaps: under 150 m between the two points = the driver stood still; further = the phone sent nothing on the way.
 function rpGaps(a) { const g = []; for (let i = 0; i < a.length - 1; i++) { const p = a[i], q = a[i + 1];
   if (q.at - p.at > RP_GAP) g.push({ i, from: p.at, to: q.at, stop: distM(p.lat, p.lng, q.lat, q.lng) < 150 }); } return g; }
+// Where the car was left: the phone is tracked, not the car. When the phone drops from driving speed (10 km/h or more)
+// to walking pace or standing, the last driving point is taken as the parked car until he drives again (5 minutes or more).
+function parkedSpots(a) { const out = []; let open = null;
+  for (let i = 0; i < a.length - 1; i++) { const p = a[i], q = a[i + 1], dt = (q.at - p.at) / 1000, kmh = dt > 0 ? distM(p.lat, p.lng, q.lat, q.lng) / dt * 3.6 : 0;
+    if (kmh >= 10) { if (open) { open.to = p.at; if (open.to - open.from >= 5 * 60000) out.push(open); open = null; } }
+    else if (!open) open = { lat: p.lat, lng: p.lng, from: p.at, to: null }; }
+  if (open && a[a.length - 1].at - open.from >= 5 * 60000) out.push(open); return out; }
+const carText = c => c.to ? t("Car parked {a}–{b}", { a: hmT(c.from), b: hmT(c.to) }) : t("Car parked since {a}", { a: hmT(c.from) });
+function carPin(c) { return L.marker([c.lat, c.lng], { icon: L.divIcon({ className: "carpin", html: "🚗", iconSize: null }) }).bindTooltip(carText(c), { direction: "top" }); }
 const gapText = g => t(g.stop ? "Stopped {a}–{b}" : "No signal {a}–{b}", { a: hmT(g.from), b: hmT(g.to) });
 // Where the driver was at time ts: between two close points the marker glides; in a stop or gap it waits at the last point.
 function rpAt(ts) { const a = RP.pts; let i = 0; while (i < a.length - 1 && a[i + 1].at <= ts) i++;
@@ -369,7 +378,8 @@ function drawMapLayers() {
   });
   const today = S.today(), byDriver = {};
   S.all("tracks").filter(p => p.date === today && (!mine || p.driverId === user.id)).forEach(p => (byDriver[p.driverId] = byDriver[p.driverId] || []).push(p));
-  Object.values(byDriver).forEach(arr => { arr.sort((a, b) => a.at - b.at); if (arr.length > 1) { L.polyline(arr.map(p => [p.lat, p.lng]), { color: "#1f6feb", weight: 3, opacity: .6, dashArray: "6 6" }).addTo(layers); timeLine(arr).addTo(layers); } });
+  Object.values(byDriver).forEach(arr => { arr.sort((a, b) => a.at - b.at); if (arr.length > 1) { L.polyline(arr.map(p => [p.lat, p.lng]), { color: "#1f6feb", weight: 3, opacity: .6, dashArray: "6 6" }).addTo(layers); timeLine(arr).addTo(layers);
+    const c = parkedSpots(arr).pop(); if (c && !c.to && !(RP.pts && RP.pts.length && RP.pts[0].driverId === arr[0].driverId)) carPin(c).addTo(layers); } });
   rpMarker = null;
   if (!mine && RP.pts && RP.pts.length) {   // the route being replayed: red line, a time every 30 minutes, and a moving marker
     const a = RP.pts; let run = [a[0]];
@@ -378,6 +388,7 @@ function drawMapLayers() {
         L.polyline([[prev.lat, prev.lng], [p.lat, p.lng]], { color: "#8a99a8", weight: 3, opacity: .8, dashArray: "4 7" }).addTo(layers); run = [p]; } else run.push(p); });
     if (run.length > 1) L.polyline(run.map(x => [x.lat, x.lng]), { color: "#e31e24", weight: 4, opacity: .85 }).addTo(layers);
     timeLine(a).addTo(layers);
+    parkedSpots(a).forEach(c => carPin(c).addTo(layers));
     (RP.gaps || []).forEach(g => L.marker([a[g.i].lat, a[g.i].lng], { interactive: false, icon: L.divIcon({ className: "rptick rpgap" + (g.stop ? "" : " ns"), html: `<span>${esc(gapText(g))}</span>`, iconSize: null }) }).addTo(layers));
     let slot = -1; a.forEach(p => { const sl = Math.floor(p.at / 1800000); if (sl === slot) return; slot = sl;
       L.marker([p.lat, p.lng], { interactive: false, icon: L.divIcon({ className: "rptick", html: `<span>${hmT(p.at)}</span>`, iconSize: null }) }).addTo(layers); });
