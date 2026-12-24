@@ -70,12 +70,12 @@ $("#cloudLogin").onsubmit = async e => {
 $("#logout").onclick = async () => { try { sessionStorage.removeItem("msg-user"); } catch (e) {} Track.stop(); await S.signOut(); showLogin(); };
 
 const NAV = {
-  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"]],
-  manager: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"]],
-  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"]],
-  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"]],
-  store: [["store", "Store"]],
-  driver: [["myroute", "My route"], ["map", "Map"]]
+  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"], ["help", "Guides"]],
+  manager: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["help", "Guides"]],
+  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["help", "Guides"]],
+  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["help", "Guides"]],
+  store: [["store", "Store"], ["help", "Guides"]],
+  driver: [["myroute", "My route"], ["map", "Map"], ["help", "Guide"]]
 };
 function start() {
   $("#login").hidden = true; $("#app").hidden = false;
@@ -1476,7 +1476,22 @@ function revisitPlanCard() {
 function addRevisitToRoute(r) { if (!S.get("drivers", r.driverId)) return; saveRoute(r.driverId, x => { x.shopIds = [...new Set([...x.shopIds, r.shopId])]; }); }
 
 /* ---------- ACTIONS ---------- */
-const VIEWS = { store: storeView, fuel: fuelView, staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, history: historyView, myroute: myRouteView };
+// Guides to download. In the Android app the file opens through the second free address, so the phone's browser downloads it.
+const DOCS = [
+  { f: "MSG_Driver_Guide.pdf", t: "Driver guide", d: "How to use the app every day, in Somali and English.", staff: "For the drivers, in Somali and English. Share it with them." },
+  ...(C.MANUAL ? [{ f: C.MANUAL, t: "Management manual", d: "", staff: "How the office and management use the system.", only: "staff" }] : [])
+];
+function helpView() {
+  const drv = user.role === "driver";
+  const host = NATIVE ? "https://msg-route-fleet.firebaseapp.com" : "";
+  const list = DOCS.filter(x => !(drv && x.only === "staff"));
+  $("#main").innerHTML = `<div class="page narrow"><h1>${t(drv ? "Guide" : "Guides")}</h1>
+  ${list.map(x => `<div class="card"><h3>${t(x.t)}</h3><p class="muted">${t(drv ? x.d : x.staff)}</p>
+    <a class="btn primary" href="${host}/docs/${x.f}"${NATIVE ? "" : ` target="_blank" rel="noopener" download="${x.f}"`}>${t("Download")}</a></div>`).join("")}
+  ${drv ? `<p class="muted">${t("A problem? Contact the MSG office.")}</p>` : ""}</div>`;
+}
+
+const VIEWS = { store: storeView, fuel: fuelView, staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, help: helpView, history: historyView, myroute: myRouteView };
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const a = b.dataset.act, id = b.dataset.id;

@@ -33,6 +33,7 @@ window.MSG_CONFIG = {
   REPORT_EMAILS: ["mismail@msggroupofcompanies.com"],   // also receive the daily, weekly and monthly reports
   OFFICE_LABEL: "Management",      // who office tasks are shown as belonging to in the reports (change to "Office" once an office team is assigned)
   LATE_START: "08:15",
+  MANUAL: "",                      // file name in app/docs of the management manual; empty = not shown yet
   CLOSE_DAY: false,                 // "Review and close the day" – switched off for now; set to true to bring it back              // a start after this time counts as late in the reports
   REPORTS_OWNER_ONLY: false,        // reports go to REPORT_EMAILS and every login with "Gets the reports" ticked; the owner is on BCC
   PHOTO_MAX_PX: 720,                // visit photos are shrunk to this size (about 50 KB each)
