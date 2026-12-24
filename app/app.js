@@ -323,8 +323,14 @@ function parkedSpots(a) { const out = []; let open = null;
   for (let i = 0; i < a.length - 1; i++) { const p = a[i], q = a[i + 1], dt = (q.at - p.at) / 1000, kmh = dt > 0 ? distM(p.lat, p.lng, q.lat, q.lng) / dt * 3.6 : 0;
     if (kmh >= 10) { if (open) { open.to = p.at; if (open.to - open.from >= 5 * 60000) out.push(open); open = null; } }
     else if (!open) open = { lat: p.lat, lng: p.lng, from: p.at, to: null }; }
-  if (open && a[a.length - 1].at - open.from >= 5 * 60000) out.push(open); return out; }
-const carText = c => c.to ? t("Car parked {a}–{b}", { a: hmT(c.from), b: hmT(c.to) }) : t("Car parked since {a}", { a: hmT(c.from) });
+  if (open && a[a.length - 1].at - open.from >= 5 * 60000) out.push(open);
+  // what he did while the car was parked: walked away (on foot), stayed at a shop with a visit recorded, or stayed by the car (waiting in the car)
+  out.forEach(c => { const end = c.to || a[a.length - 1].at, far = Math.max(0, ...a.filter(p => p.at >= c.from && p.at <= end).map(p => distM(c.lat, c.lng, p.lat, p.lng)));
+    const ds = new Date(c.from - new Date(c.from).getTimezoneOffset() * 60000).toISOString().slice(0, 10), v = S.all("visits").find(x => x.driverId === a[0].driverId && x.date === ds && (() => { const tt = Date.parse(`${x.date}T${x.time}:00`); return tt >= c.from - 300000 && tt <= end + 300000; })());
+    c.kind = far > 60 ? "foot" : v ? "shop" : "wait"; c.shop = v ? (S.get("shops", v.shopId) || {}).name || "" : ""; });
+  return out; }
+const carText = c => (c.to ? t("Car parked {a}–{b}", { a: hmT(c.from), b: hmT(c.to) }) : t("Car parked since {a}", { a: hmT(c.from) })) + " · " +
+  (c.kind === "foot" ? t("on foot") : c.kind === "shop" ? t("at a shop") + (c.shop ? ": " + c.shop : "") : t("waiting in the car"));
 function carPin(c) { return L.marker([c.lat, c.lng], { icon: L.divIcon({ className: "carpin", html: "🚗", iconSize: null }) }).bindTooltip(carText(c), { direction: "top" }); }
 const gapText = g => t(g.stop ? "Stopped {a}–{b}" : "No signal {a}–{b}", { a: hmT(g.from), b: hmT(g.to) });
 // Where the driver was at time ts: between two close points the marker glides; in a stop or gap it waits at the last point.

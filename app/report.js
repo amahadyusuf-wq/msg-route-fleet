@@ -48,7 +48,18 @@
         stops.push({ lat, lng, from: pts[i].at, to: pts[j].at, shop: near ? (shopsById[near.shopId] || {}).name || "visit" : "", brk: pts[i].at >= bs && pts[j].at <= be }); i = j + 1; }
       else i++; }
     const dur = Math.max(0, pts[pts.length - 1].at - pts[0].at) / 1000;
-    return { pts, km: Math.round(m / 100) / 10, moving: Math.round(moving / 60), stopped: Math.round(Math.max(0, dur - moving) / 60), stops };
+    // where the car was left (the phone is tracked): from the last point at driving speed until he drives again, 5 minutes or more.
+    // What he did meanwhile: walked away (on foot), stayed at a shop where a visit was recorded, or stayed by the car with no visit (waiting in the car).
+    const parked = []; let op = null;
+    const closeP = to => { op.to = to; if (op.to - op.from >= 5 * 60000) parked.push(op); op = null; };
+    for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1], dt = (b.at - a.at) / 1000, v = dt > 0 ? hav(a, b) / dt : 0;
+      if (v >= 2.78) { if (op) closeP(a.at); } else if (!op) op = { lat: a.lat, lng: a.lng, from: a.at }; }
+    if (op) closeP(pts[pts.length - 1].at);
+    const bs = Date.parse(`${day}T${d.breakFrom || "12:00"}:00+03:00`), be = Date.parse(`${day}T${d.breakTo || "16:00"}:00+03:00`);
+    parked.forEach(c => { const inP = pts.filter(p => p.at >= c.from && p.at <= c.to), far = Math.max(0, ...inP.map(p => hav(c, p)));
+      const v = vs.find(x => { const t = Date.parse(`${x.date}T${x.time}:00+03:00`); return t >= c.from - 5 * 60000 && t <= c.to + 5 * 60000; });
+      c.kind = far > 60 ? "foot" : v ? "shop" : "wait"; c.shop = v ? (shopsById[v.shopId] || {}).name || "" : ""; c.brk = c.from >= bs && c.to <= be; });
+    return { pts, km: Math.round(m / 100) / 10, moving: Math.round(moving / 60), stopped: Math.round(Math.max(0, dur - moving) / 60), stops, parked };
   }
   const mins = n => n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`;
   // street map built from OpenStreetMap tiles with the route drawn on top (tiles are embedded by the report job)
@@ -86,6 +97,9 @@
       <p class="muted small">Red line = route, with the time every 30 minutes · <b style="color:#1f6feb">S</b> start · <b>E</b> end · green = shop visit · amber = stop with no visit recorded. Positions are saved every few minutes, so the line is approximate.</p>
       <h2>Stops of 10 minutes or more (${rt.stops.length})</h2>
       ${rt.stops.length ? `<table class="tight"><tr><th>#</th><th>From – to</th><th class="n">Length</th><th>What</th></tr>${rt.stops.map((st, i) => `<tr><td>${i + 1}</td><td>${hm(st.from, d.tz)} – ${hm(st.to, d.tz)}</td><td class="n">${esc(mins(Math.round((st.to - st.from) / 60000)))}</td><td>${st.shop ? "Shop visit: " + esc(st.shop) : st.brk ? "Midday break" : '<span class="neg">No visit recorded</span>'}</td></tr>`).join("")}</table>` : '<p class="muted">No stops of 10 minutes or more.</p>'}
+      ${(rt.parked || []).length ? `<h2>Where the car was parked (${rt.parked.length})</h2>
+      <p class="muted small">Worked out from the driver's phone: where he stopped driving, and what the phone did until he drove again.</p>
+      <table class="tight"><tr><th>#</th><th>From – to</th><th class="n">Length</th><th>What the driver did</th></tr>${rt.parked.map((c, i) => `<tr><td>${i + 1}</td><td>${hm(c.from, d.tz)} – ${hm(c.to, d.tz)}</td><td class="n">${esc(mins(Math.round((c.to - c.from) / 60000)))}</td><td>${c.kind === "foot" ? "Parked, on foot" + (c.shop ? " (visit: " + esc(c.shop) + ")" : "") : c.kind === "shop" ? "At a shop: " + esc(c.shop) : c.brk ? "Waiting in the car (midday break)" : c.to - c.from >= 20 * 60000 ? '<span class="neg">Waiting in the car, no visit</span>' : "Waiting in the car"}</td></tr>`).join("")}</table>` : ""}
       ${footer(d)}</div>`;
   }
   function compute(d) {
@@ -354,6 +368,8 @@
     ((O.st || {}).low || []).forEach(i => a.push({ t: `${i.name} low in the store (${+i.stock || 0} left)`, w: M }));
     (O.fu || []).forEach(f => f.flags.forEach(x => a.push({ t: `${f.v.plate}: ${x}`, w: M })));
     (O.fu || []).forEach(f => f.daily.filter(x => x.missing).forEach(x => a.push({ t: `No ${x.missing}-of-day odometer reading for ${f.v.plate} on ${x.day}`, w: (R.drvById[x.driverId] || {}).name || "Driver" })));
+    R.perDriver.forEach(p => ((p.route || {}).parked || []).filter(c => c.kind === "wait" && !c.brk && c.to - c.from >= 20 * 60000).forEach(c =>
+      a.push({ t: `${p.x.name} waited in the car ${mins(Math.round((c.to - c.from) / 60000))} (${hm(c.from, d.tz)}–${hm(c.to, d.tz)}) with no visit`, w: M })));
     if (R.flagged.length) a.push({ t: `${R.flagged.length} flagged visit${R.flagged.length > 1 ? "s" : ""} to review`, w: M });
     if (R.missed.length) a.push({ t: `${R.missed.length} planned shop visit${R.missed.length > 1 ? "s" : ""} not made – plan again`, w: M });
     (O.missed || []).forEach(r => a.push({ t: `Return visit to ${(R.shopsById[r.shopId] || {}).name || "?"} missed (due ${r.date})`, w: `${M} and ${(R.drvById[r.driverId] || {}).name || "driver"}` }));
