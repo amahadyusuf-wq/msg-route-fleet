@@ -681,7 +681,7 @@ function exportCSV() {
 function reportData(from, to) {
   return { from, to, shops: S.all("shops"), drivers: S.all("drivers"), vehicles: S.all("vehicles"), routes: S.all("routes"), visits: S.all("visits"), handovers: S.all("handovers"), tracks: S.all("tracks"),
     items: S.all("items"), loads: S.all("loads"), stock: S.all("stock"), vouchers: S.all("vouchers"), odo: S.all("odo"), revisits: S.all("revisits"), rates: S.all("rates"), fuelprices: S.all("fuelprices"), closes: S.all("closes"),
-    today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now(), officeLabel: C.OFFICE_LABEL || "Management", lateStart: C.LATE_START || "08:15", closeDay: !!C.CLOSE_DAY };
+    today: S.today(), zones: C.ZONES, logo: "img/msg-mark.png", tz: "Africa/Mogadishu", radius: C.VISIT_RADIUS_M || 100, generatedAt: Date.now(), officeLabel: C.OFFICE_LABEL || "Management", adminNames: C.ADMIN_NAMES || {}, lateStart: C.LATE_START || "08:15", closeDay: !!C.CLOSE_DAY };
 }
 function reportsView() {
   const r = reportsView.st || (reportsView.st = { kind: "daily", ref: S.today(), from: S.today(), to: S.today(), driver: "" });
@@ -813,6 +813,7 @@ function histVal(f, v) {
   if (f === "driverId" || f === "addedBy") return (S.get("drivers", v) || {}).name || v;
   if (f === "vehicleId") return (S.get("vehicles", v) || {}).plate || v;
   if (f === "pin") return "••••";
+  if (f === "by" || f === "addedBy") v = nm(v);
   if (/^(at|[a-z]+At)$/.test(f) && /^\d{12,14}$/.test(v)) return new Date(+v).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   if (f === "status") return t(v === "active" ? "Active" : v);
   if (v === "true" || v === "false") return t(v === "true" ? "Yes" : "No");
@@ -823,6 +824,8 @@ function histVal(f, v) {
   return v;
 }
 // Where each kind of entry lives, and what it looks like now
+// Entries saved before a built-in admin had a name show the name instead of the email
+const nm = v => (C.ADMIN_NAMES || {})[String(v || "").toLowerCase()] || v;
 const HIST_PAGE = { shops: "shops", drivers: "team", vehicles: "team", devices: "team", users: "staff", visits: "visits", handovers: "visits", items: "store", stock: "store", loads: "store", vouchers: "fuel", fuelprices: "fuel", rates: "today", closes: "today" };
 function histNow(e) {
   const x = S.get(e.col, e.docId), M = (o, k) => C.CURRENCIES.filter(c => +(o || {})[c]).map(c => money(o[c], c)).join(" + ");
@@ -863,7 +866,7 @@ function historyView() {
       <button class="btn sm" data-act="histload">${t("Refresh")}</button></div>
     ${HIST === null ? `<p class="muted">${t("Loading…")}</p>` : !rows.length ? `<p class="muted">${t("No changes recorded yet.")}</p>` :
     `<ul class="list hist">${rows.map(e => `<li><div><b>${esc(e.label || "—")}</b> <span class="tag ${e.action}">${t(ACT[e.action] || e.action)}</span>
-      <small>${esc(new Date(e.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(e.by)}${e.role ? " (" + esc(t(e.role === "driver" ? "Driver" : ROLE[e.role] || e.role)) + ")" : ""} · ${t((HIST_COLS.find(c => c[0] === e.col) || ["", e.col])[1])}</small>
+      <small>${esc(new Date(e.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(nm(e.by))}${e.role ? " (" + esc(t(e.role === "driver" ? "Driver" : ROLE[e.role] || e.role)) + ")" : ""} · ${t((HIST_COLS.find(c => c[0] === e.col) || ["", e.col])[1])}</small>
       ${(() => { const nw = histNow(e); return nw ? `<small class="now"><b>${t("Now")}:</b> ${esc(nw)}</small>` : ""; })()}
       ${HIST_PAGE[e.col] && e.docId ? `<button class="btn sm ghost hopen" data-act="histopen" data-col="${esc(e.col)}" data-id="${esc(e.docId)}">${t("Open")} →</button>` : ""}
       ${(e.changes || []).length ? `<small class="chg">${e.changes.map(c => `${esc(t(HIST_FIELDS[c.f] || c.f))}: ${e.action === "create" ? "" : esc(histVal(c.f, c.from)) + " → "}${esc(histVal(c.f, c.to))}`).join("<br>")}</small>` : ""}</div></li>`).join("")}</ul>
@@ -1216,10 +1219,10 @@ const rateOld = r => r && Date.now() - r.at > (C.RATE_WARN_DAYS || 7) * 864e5;
 function rateCard() {
   const r = curRate(), rs = rates();
   return `<div class="card"><div class="card-h"><b>${t("Exchange rate")}</b>${canRun() ? `<button class="btn sm" data-act="setrate">${t("Change rate")}</button>` : ""}</div>
-    ${r ? `<p class="rate-big">1 USD = ${(+r.rate).toLocaleString()} SLSH</p><p class="muted small">${t("Set by {n}, {t}", { n: esc(r.by), t: esc(when(r.at)) })}${r.note ? " · " + esc(r.note) : ""}</p>`
+    ${r ? `<p class="rate-big">1 USD = ${(+r.rate).toLocaleString()} SLSH</p><p class="muted small">${t("Set by {n}, {t}", { n: esc(nm(r.by)), t: esc(when(r.at)) })}${r.note ? " · " + esc(r.note) : ""}</p>`
       : `<p class="warnbox small">${t("No exchange rate set yet. Shilling amounts cannot be recorded until the office sets one.")}</p>`}
     ${rateOld(r) ? `<p class="warnbox small">${t("The rate has not been updated for {n} days. Check it is still correct.", { n: Math.floor((Date.now() - r.at) / 864e5) })}</p>` : ""}
-    ${rs.length > 1 ? `<details><summary class="small">${t("Earlier rates")}</summary><ul class="list">${rs.slice(1, 10).map(x => `<li><div><b>${(+x.rate).toLocaleString()}</b><small>${esc(x.by)} · ${esc(when(x.at))}${x.note ? " · " + esc(x.note) : ""}</small></div></li>`).join("")}</ul></details>` : ""}</div>`;
+    ${rs.length > 1 ? `<details><summary class="small">${t("Earlier rates")}</summary><ul class="list">${rs.slice(1, 10).map(x => `<li><div><b>${(+x.rate).toLocaleString()}</b><small>${esc(nm(x.by))} · ${esc(when(x.at))}${x.note ? " · " + esc(x.note) : ""}</small></div></li>`).join("")}</ul></details>` : ""}</div>`;
 }
 function rateForm() {
   const r = curRate();
@@ -1273,7 +1276,7 @@ function storeView() {
       <td class="row-act">${canRun() ? `<button class="btn ghost sm" data-act="edititem" data-id="${esc(i.id)}">${t("Edit")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No items yet.")}</td></tr>`}</tbody></table>
     <h2>${t("Stock in and counts")}</h2>
     ${moves.length ? `<ul class="list">${moves.map(m => `<li><div><b>${m.type === "in" ? t("Stock in") : t("Stock count")}</b> · ${esc(m.date)}<small>${esc(m.type === "in" ? qtyTxt(m.lines) : Object.entries(m.counted || {}).map(([id, q]) => `${itemName(id)} ${q} (${t("was")} ${(m.before || {})[id] ?? "?"})`).join(", "))}</small>
-      <small>${t("by {n}", { n: esc(m.by) })}${m.override ? " · " + t("office override") : ""}${m.note || m.reason ? " · " + esc(m.note || m.reason) : ""}</small></div></li>`).join("")}</ul>` : `<p class="muted">${t("Nothing recorded yet.")}</p>`}
+      <small>${t("by {n}", { n: esc(nm(m.by)) })}${m.override ? " · " + t("office override") : ""}${m.note || m.reason ? " · " + esc(m.note || m.reason) : ""}</small></div></li>`).join("")}</ul>` : `<p class="muted">${t("Nothing recorded yet.")}</p>`}
   </div>`;
   $("#stDate").onchange = e => { date = e.target.value; storeView(); };
 }
@@ -1388,8 +1391,8 @@ const FUELS = { petrol: "Petrol", diesel: "Diesel" };
 const fuelPrice = f => S.all("fuelprices").filter(p => p.fuel === f).sort((a, b) => b.at - a.at)[0] || null;
 function fuelPriceCard() {
   return `<div class="card"><div class="card-h"><b>${t("Fuel prices per litre")}</b>${canRun() ? `<button class="btn sm" data-act="setfuel">${t("Change prices")}</button>` : ""}</div>
-    ${Object.entries(FUELS).map(([f, l]) => { const p = fuelPrice(f); return `<p class="small"><b>${t(l)}:</b> ${p ? `<span class="rate-big" style="font-size:18px">${money(p.price, "USD")}</span> <span class="muted">${t("set by {n}, {t}", { n: esc(p.by), t: esc(when(p.at)) })}${p.note ? " · " + esc(p.note) : ""}</span>` : `<span class="offtag">${t("not set")}</span>`}</p>`; }).join("")}
-    ${S.all("fuelprices").length > 2 ? `<details><summary class="small">${t("Earlier prices")}</summary><ul class="list">${S.all("fuelprices").slice().sort((a, b) => b.at - a.at).slice(2, 12).map(x => `<li><div><b>${t(FUELS[x.fuel] || x.fuel)} ${money(x.price, "USD")}</b><small>${esc(x.by)} · ${esc(when(x.at))}</small></div></li>`).join("")}</ul></details>` : ""}</div>`;
+    ${Object.entries(FUELS).map(([f, l]) => { const p = fuelPrice(f); return `<p class="small"><b>${t(l)}:</b> ${p ? `<span class="rate-big" style="font-size:18px">${money(p.price, "USD")}</span> <span class="muted">${t("set by {n}, {t}", { n: esc(nm(p.by)), t: esc(when(p.at)) })}${p.note ? " · " + esc(p.note) : ""}</span>` : `<span class="offtag">${t("not set")}</span>`}</p>`; }).join("")}
+    ${S.all("fuelprices").length > 2 ? `<details><summary class="small">${t("Earlier prices")}</summary><ul class="list">${S.all("fuelprices").slice().sort((a, b) => b.at - a.at).slice(2, 12).map(x => `<li><div><b>${t(FUELS[x.fuel] || x.fuel)} ${money(x.price, "USD")}</b><small>${esc(nm(x.by))} · ${esc(when(x.at))}</small></div></li>`).join("")}</ul></details>` : ""}</div>`;
 }
 function fuelPriceForm() {
   const pp = fuelPrice("petrol"), pd = fuelPrice("diesel"), r = curRate();
@@ -1411,7 +1414,7 @@ const closeOf = d => S.all("closes").filter(c => c.date === d).sort((a, b) => b.
 function closeCard() {
   const c = closeOf(S.today());
   return `<div class="card ${c ? "" : "pend"}"><div class="card-h"><b>${t("Close the day")}</b>${canRun() ? `<button class="btn ${c ? "sm" : "primary sm"}" data-act="closeday">${c ? t("Close again") : t("Review and close")}</button>` : ""}</div>
-    ${c ? `<p class="small ok">✓ ${t("Reviewed and closed by {n} at {t}", { n: esc(c.by), t: esc(new Date(c.at).toTimeString().slice(0, 5)) })}${c.note ? " · " + esc(c.note) : ""}</p>` : `<p class="small muted">${t("Not closed yet. After checking cash, returns and flags, close the day: the report shows who reviewed it.")}</p>`}</div>`;
+    ${c ? `<p class="small ok">✓ ${t("Reviewed and closed by {n} at {t}", { n: esc(nm(c.by)), t: esc(new Date(c.at).toTimeString().slice(0, 5)) })}${c.note ? " · " + esc(c.note) : ""}</p>` : `<p class="small muted">${t("Not closed yet. After checking cash, returns and flags, close the day: the report shows who reviewed it.")}</p>`}</div>`;
 }
 function closeDayForm() {
   const d = S.today(), A = MSGReport.actions({ ...reportData(d, d), kind: "daily" }, MSGReport.compute({ ...reportData(d, d), kind: "daily" })).filter(a => !/close the day/i.test(a.t));

@@ -3,6 +3,7 @@
    No dependencies: plain data in, HTML out. */
 (function (root) {
   const RED = "#e31e24", INK = "#23262b", MUTE = "#6b7280", LINE = "#e5e7eb", OK = "#1d7a4f";
+  let NAMES = {}; const nm = v => NAMES[String(v || "").toLowerCase()] || v;
   const esc = v => String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const money = (n, c) => c === "SLSH" ? "SLSH " + Math.round(+n || 0).toLocaleString("en") : (n < 0 ? "-$" : "$") + Math.abs(+n || 0).toLocaleString("en", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const CUR = ["USD", "SLSH"];
@@ -232,11 +233,11 @@
   function opsPage(d, R, title) {
     const O = R.ops, st = O.st;
     if (!O.nos.length && !O.booked.length && !O.missed.length && !st.per.length && !st.movements.length && !O.fu.length && !st.low.length && !O.ratesP.length && !O.away.length) return "";
-    const drv = id => esc((R.drvById[id] || {}).name || "?"), shop = id => esc((R.shopsById[id] || {}).name || "?"), who = m => `${esc(m.by || "?")}${m.override ? " <span class=\"tag\">office override</span>" : ""}`;
+    const drv = id => esc((R.drvById[id] || {}).name || "?"), shop = id => esc((R.shopsById[id] || {}).name || "?"), who = m => `${esc(nm(m.by) || "?")}${m.override ? " <span class=\"tag\">office override</span>" : ""}`;
     const tbl = (head, rows, empty) => rows.length ? `<table class="tight"><tr>${head.map(h => `<th${h[0] === "#" ? ' class="n"' : ""}>${h.replace(/^#/, "")}</th>`).join("")}</tr>${rows.join("")}</table>` : `<p class="muted">${empty || "None."}</p>`;
     return `<div class="pg brk">${header(d, title)}
-      <h2>Exchange rate</h2><p>${O.rate ? `1 USD = <b>${(+O.rate.rate).toLocaleString("en")} SLSH</b>, set by ${esc(O.rate.by)} on ${esc(fmtDay(O.rate.date, { day: "numeric", month: "short", year: "numeric" }))}${O.rate.note ? ` (${esc(O.rate.note)})` : ""}. Shilling amounts are converted to USD at the rate in force when they were recorded; each record keeps its own rate.` : "No exchange rate set."}
-        ${O.ratesP.length > 1 ? `<br><span class="muted">Rate changes this period: ${O.ratesP.map(r => `${(+r.rate).toLocaleString("en")} by ${esc(r.by)} (${esc(fmtDay(r.date))})`).join(" · ")}</span>` : ""}</p>
+      <h2>Exchange rate</h2><p>${O.rate ? `1 USD = <b>${(+O.rate.rate).toLocaleString("en")} SLSH</b>, set by ${esc(nm(O.rate.by))} on ${esc(fmtDay(O.rate.date, { day: "numeric", month: "short", year: "numeric" }))}${O.rate.note ? ` (${esc(O.rate.note)})` : ""}. Shilling amounts are converted to USD at the rate in force when they were recorded; each record keeps its own rate.` : "No exchange rate set."}
+        ${O.ratesP.length > 1 ? `<br><span class="muted">Rate changes this period: ${O.ratesP.map(r => `${(+r.rate).toLocaleString("en")} by ${esc(nm(r.by))} (${esc(fmtDay(r.date))})`).join(" · ")}</span>` : ""}</p>
       <h2>Store and van stock</h2>
       ${tbl(["Date", "Driver", "Item", "#Taken", "#Sold", "#Returned", "#Difference", "Issued by · received back by"], st.per.flatMap(p => p.rows.map((r, i) => `<tr><td>${i ? "" : esc(fmtDay(p.date, { weekday: "short", day: "numeric" }))}</td><td>${i ? "" : drv(p.driverId)}</td><td>${esc(r.item.name)}</td><td class="n">${r.iss}</td><td class="n">${r.sold}</td><td class="n">${r.ret}</td>
         <td class="n ${r.diff ? "neg" : ""}">${r.diff == null ? '<span class="muted">not returned yet</span>' : r.diff > 0 ? r.diff + " missing" : r.diff < 0 ? -r.diff + " extra" : "0 ✓"}</td><td>${i ? "" : p.loads.map(l => `${l.issuedBy ? esc(l.issuedBy) + (l.issueOverride ? " (office override)" : "") : "not issued"} · ${l.returnedBy ? esc(l.returnedBy) + (l.returnOverride ? " (office override)" : "") : "—"}${l.approvedBy ? `<br><span class="muted">approved by ${esc(l.approvedBy)}</span>` : ""}`).join("<br>")}</td></tr>`)), "No loads taken from the store in this period.")}
@@ -383,7 +384,7 @@
     if (!d.closeDay) return "";
     const cl = (d.closes || []).filter(c => c.date >= R.from && c.date <= R.to).sort((a, b) => b.at - a.at);
     if (R.from === R.to) { const c = cl[0];
-      return c ? `<div class="okb">✓ Day reviewed and closed by <b>${esc(c.by)}</b> at ${esc(hm(c.at, d.tz))}${c.note ? ` – ${esc(c.note)}` : ""}</div>`
+      return c ? `<div class="okb">✓ Day reviewed and closed by <b>${esc(nm(c.by))}</b> at ${esc(hm(c.at, d.tz))}${c.note ? ` – ${esc(c.note)}` : ""}</div>`
         : R.visits.length ? `<div class="nob">Day not closed: nobody has confirmed reviewing today's cash, returns and flags.</div>` : ""; }
     const work = [...new Set(R.visits.map(v => v.date))], done = work.filter(day => cl.some(c => c.date === day));
     return work.length ? `<div class="${done.length === work.length ? "okb" : "nob"}">${done.length} of ${work.length} working days reviewed and closed${work.length > done.length ? ` – not closed: ${esc(work.filter(x => !done.includes(x)).map(x => fmtDay(x, { weekday: "short", day: "numeric" })).join(", "))}` : ""}.</div>` : "";
@@ -565,6 +566,7 @@
     return { head, body: body + (tracked.length ? ` Location tracking was recorded for ${tracked.join(", ")}; see the route map in the PDF.` : ""), setup };
   }
   function build(d) {
+    NAMES = d.adminNames || {};
     const R = compute(d), kind = d.kind || "custom", title = TITLE[kind] || TITLE.custom;
     if (d.driverId) { const p = R.perDriver[0]; return { css: CSS, stats: R, html: `<div class="rpt">${p ? driverSheet(d, R, p, false) : `<div class="pg">${header(d, "Driver sheet")}<p>No activity.</p></div>`}</div>` }; }
     const list = (items, empty) => items.length ? `<table>${items.join("")}</table>` : `<p class="muted">${empty || "None."}</p>`;

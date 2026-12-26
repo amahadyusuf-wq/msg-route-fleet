@@ -170,7 +170,7 @@
     }
     async function loadProfile(user) {
       const email = (user.email || "").toLowerCase();
-      if (admins.includes(email)) return { role: "admin", name: user.displayName || email, uid: user.uid };
+      if (admins.includes(email)) return { role: "admin", name: (C.ADMIN_NAMES || {})[email] || user.displayName || email, uid: user.uid, email };
       const snap = await fs.collection("users").doc(user.uid).get();
       if (!snap.exists) throw new Error("This account has no access yet. Ask the office admin.");
       return { ...snap.data(), uid: user.uid };

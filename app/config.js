@@ -12,6 +12,7 @@ window.MSG_CONFIG = {
   },
   // Email addresses that are always office admins (must match firestore.rules)
   ADMIN_EMAILS: ["amahad.yusuf@gmail.com"],
+  ADMIN_NAMES: { "amahad.yusuf@gmail.com": "Abdirahman Mahad" },   // name shown for each built-in admin login
   // Drivers sign in with their phone number; it is turned into <digits>@this-domain behind the scenes
   DRIVER_LOGIN_DOMAIN: "drivers.msg-route.app",
   HISTORY_DAYS: 120,
