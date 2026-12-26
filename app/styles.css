@@ -147,3 +147,5 @@ small.ok{color:var(--ok);display:block}
 .rpgap span{border-color:#8a99a8;color:#4a5563;transform:translate(6px,6px)}.rpgap.ns span{border-color:#b3261e;color:#b3261e;background:#fff3f2}
 #rpNote.bad{color:#b3261e;font-weight:600}
 .carpin{font-size:18px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}.carl{margin-right:6px}
+.hist .now{display:block;margin:4px 0;color:#1f6b3a}.hist .hopen{float:right;margin-top:-2px}
+@keyframes flash{0%,60%{background:#fff3b0}100%{background:transparent}}.flash{animation:flash 2.5s ease-out}

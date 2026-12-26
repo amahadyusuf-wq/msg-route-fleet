@@ -26,7 +26,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && ["admin", "office", "manager"].includes(user.role);
 const ROLE = { admin: "Admin", manager: "Manager", office: "Office", store: "Storekeeper", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "savepdf", "rpshow", "rpclear", "rpplay"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "histopen", "savepdf", "rpshow", "rpclear", "rpplay"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -802,7 +802,7 @@ function settingsView() {
 // loaded on demand, not live, so it costs only one read per entry shown
 let HIST = null, histN = 0, histQ = "", histCol = "";
 const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received"], ["drivers", "Drivers"], ["vehicles", "Vehicles"], ["users", "Logins"], ["devices", "Driver phones"], ["visits", "Visits"], ["items", "Items"], ["stock", "Store movements"], ["loads", "Loads"], ["vouchers", "Fuel vouchers"], ["rates", "Exchange rate"], ["fuelprices", "Fuel prices"], ["closes", "Days closed"]];
-const HIST_FIELDS = { name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
+const HIST_FIELDS = { at: "Time", addedAt: "Added at", name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
   location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
   active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", sale: "Value of goods", collected: "Cash collected", cartons: "Cartons sold", kind: "Type", void: "Cancelled", reason: "Reason", device: "Phone used", rejectedPhone: "Phone rejected",
   price: "Price", unit: "Unit", low: "Low level", per: "Pieces per unit", rate: "Rate", litres: "Litres", station: "Station", no: "Number", requested: "Requested", approved: "Approved", issued: "Issued", returned: "Returned",
@@ -812,6 +812,7 @@ function histVal(f, v) {
   if (f === "driverId" || f === "addedBy") return (S.get("drivers", v) || {}).name || v;
   if (f === "vehicleId") return (S.get("vehicles", v) || {}).plate || v;
   if (f === "pin") return "••••";
+  if (/^(at|[a-z]+At)$/.test(f) && /^\d{12,14}$/.test(v)) return new Date(+v).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   if (f === "status") return t(v === "active" ? "Active" : v);
   if (v === "true" || v === "false") return t(v === "true" ? "Yes" : "No");
   if (v[0] === "{") { try { const o = JSON.parse(v);
@@ -819,6 +820,30 @@ function histVal(f, v) {
     const ks = Object.keys(o).filter(k => /^[A-Z]{3,4}$/.test(k)).sort((a, b) => (b === "USD") - (a === "USD")), nz = ks.filter(k => +o[k]);
     return (nz.length ? nz : ks.slice(0, 1)).map(k => money(o[k], k)).join(", ") || v; } catch (e) {} }
   return v;
+}
+// Where each kind of entry lives, and what it looks like now
+const HIST_PAGE = { shops: "shops", drivers: "team", vehicles: "team", devices: "team", users: "staff", visits: "visits", handovers: "visits", items: "store", stock: "store", loads: "store", vouchers: "fuel", fuelprices: "fuel", rates: "today", closes: "today" };
+function histNow(e) {
+  const x = S.get(e.col, e.docId), M = (o, k) => C.CURRENCIES.filter(c => +(o || {})[c]).map(c => money(o[c], c)).join(" + ");
+  if (!x) return ["shops", "drivers", "vehicles", "items"].includes(e.col) && HIST ? t("deleted") : "";
+  switch (e.col) {
+    case "shops": return [t(x.status === "active" ? "Active" : x.status === "pending" ? "Waiting for approval" : x.status || ""), x.zone, M(x.balance) ? t("owes") + " " + M(x.balance) : ""].filter(Boolean).join(" · ");
+    case "drivers": return [x.name, (S.get("vehicles", x.vehicleId) || {}).plate].filter(Boolean).join(" · ");
+    case "vehicles": return [x.plate, x.fuel ? t(x.fuel === "diesel" ? "Diesel" : "Petrol") : ""].filter(Boolean).join(" · ");
+    case "rates": { const cur = S.all("rates").sort((a, b) => b.at - a.at)[0]; return cur && cur.id !== x.id ? t("Replaced by {r}", { r: "1 USD = " + (+cur.rate).toLocaleString("en") + " SLSH" }) : t("Current rate"); }
+    case "loads": return t(x.status === "requested" ? "Waiting for approval" : x.status === "issued" ? "Given to the driver" : x.status || "");
+    case "vouchers": return x.filled ? t("Filled") + (x.filled.litres ? " " + x.filled.litres + " L" : "") : t("Not filled yet");
+    case "handovers": return t(x.disputed ? "Disputed by the driver" : x.confirmed ? "Confirmed by the driver" : "Waiting for the driver");
+    case "visits": return t(x.void ? "Cancelled" : "Counted");
+    case "items": return x.name || "";
+    default: return "";
+  }
+}
+function histOpen(col, id) {
+  const pg = HIST_PAGE[col]; if (!pg || !VIEWS[pg] || !NAV[user.role].some(([k]) => k === pg)) return toast(t("Not available for your login"));
+  go(pg); setTimeout(() => { const el = $(`#main [data-id="${CSS.escape(id)}"]`); const row = el && (el.closest("tr, li, .card") || el);
+    if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 2500); }
+    else toast(t("Opened the page; the item is not in the current list")); }, 350);
 }
 function loadHistory(n) {
   histN = n; S.history(n).then(h => { HIST = h; if (view === "history") historyView(); }).catch(e => { HIST = []; toast(e.message); });
@@ -838,6 +863,8 @@ function historyView() {
     ${HIST === null ? `<p class="muted">${t("Loading…")}</p>` : !rows.length ? `<p class="muted">${t("No changes recorded yet.")}</p>` :
     `<ul class="list hist">${rows.map(e => `<li><div><b>${esc(e.label || "—")}</b> <span class="tag ${e.action}">${t(ACT[e.action] || e.action)}</span>
       <small>${esc(new Date(e.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(e.by)}${e.role ? " (" + esc(t(e.role === "driver" ? "Driver" : ROLE[e.role] || e.role)) + ")" : ""} · ${t((HIST_COLS.find(c => c[0] === e.col) || ["", e.col])[1])}</small>
+      ${(() => { const nw = histNow(e); return nw ? `<small class="now"><b>${t("Now")}:</b> ${esc(nw)}</small>` : ""; })()}
+      ${HIST_PAGE[e.col] && e.docId ? `<button class="btn sm ghost hopen" data-act="histopen" data-col="${esc(e.col)}" data-id="${esc(e.docId)}">${t("Open")} →</button>` : ""}
       ${(e.changes || []).length ? `<small class="chg">${e.changes.map(c => `${esc(t(HIST_FIELDS[c.f] || c.f))}: ${e.action === "create" ? "" : esc(histVal(c.f, c.from)) + " → "}${esc(histVal(c.f, c.to))}`).join("<br>")}</small>` : ""}</div></li>`).join("")}</ul>
       ${(HIST || []).length >= histN ? `<div class="btns"><button class="btn" data-act="histmore">${t("Show older")}</button></div>` : ""}`}
   </div>`;
@@ -1596,6 +1623,7 @@ document.addEventListener("click", async e => {
     case "devno": confirmBox(t("Reject this phone?"), () => S.device.reject(id).then(() => toast(t("Phone rejected")))); break;
     case "locsettings": await Track.fix(); break;
     case "setrate": rateForm(); break;
+    case "histopen": histOpen(b.dataset.col, id); break;
     case "setfuel": fuelPriceForm(); break;
     case "closeday": closeDayForm(); break;
     case "additem": itemForm(); break;
