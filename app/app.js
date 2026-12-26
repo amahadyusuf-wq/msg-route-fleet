@@ -500,16 +500,17 @@ function shopForm(s = {}) {
     <button type="button" class="btn ghost sm" data-act="here">${t("Use my location")}</button>
     <div class="row"><label>${t("Owed (USD)")}<input name="bUSD" type="number" step="any" value="${esc(bal(s).USD ?? 0)}"></label><label>${t("Add an amount owed in SLSH")}<input name="bSLSH" type="number" step="any" value="${esc(bal(s).SLSH || 0)}"></label></div>
     <p class="muted small">${t("Balances are kept in USD. A shilling amount is converted at today's rate when you save.")}</p>
-    <label>${t("Owner usually available")}<select name="avail">${Object.entries(AVAIL).map(([k, l]) => `<option value="${k}" ${k === (s.avail || "") ? "selected" : ""}>${t(l)}</option>`).join("")}</select></label>
+    ${availPicker(s.avail)}
     <label>${t("Notes")}<input name="notes" value="${esc(s.notes)}"></label>
     <div class="btns">${!isNew && isAdminRole() ? `<button type="button" class="btn danger" data-act="delshop" data-id="${esc(s.id)}">${t("Delete")}</button>` : ""}<span></span>
       <button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${s.status === "pending" ? t("Approve") : t("Save")}</button></div>
   </form>`);
+  availWire($("#f"));
   $("#f").onsubmit = e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
     const num = v => v === "" || v == null ? null : +v;
     const sl = +f.bSLSH || 0, r = curRate(); if (sl && !r) return toast(t("No exchange rate set. Set it on the Today page first."));
-    S.upsert("shops", { id: s.id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), zone: f.zone, lat: num(f.lat), lng: num(f.lng), notes: f.notes, avail: f.avail || "",
+    S.upsert("shops", { id: s.id, name: f.name.trim(), owner: f.owner.trim(), phone: f.phone.trim(), zone: f.zone, lat: num(f.lat), lng: num(f.lng), notes: f.notes, avail: availRead(e.target),
       balance: { USD: Math.round(((+f.bUSD || 0) + (sl ? usd(sl, "SLSH", r.rate) : 0)) * 100) / 100, SLSH: 0 }, lastVisit: s.lastVisit, status: "active", addedBy: s.addedBy || null });
     if (sl) toast(t("Shilling balance converted: {n}", { n: convNote(sl, r.rate) }));
     closeModal(); toast(t("Shop saved")); VIEWS[view]();
@@ -1086,6 +1087,18 @@ async function freshPos() { return Track.latest() || await getPos(0) || await ge
 const REASON = { owner: "Owner not available", closed: "Shop closed", stock: "Has enough stock", refused: "Not interested", other: "Other" };
 const BACK = { "": "No need to come back", today: "Later today", tmam: "Tomorrow morning", tmpm: "Tomorrow afternoon", date: "On a day and time", call: "Owner will call" };
 const AVAIL = { "": "—", mornings: "Mornings", afternoons: "Afternoons", evenings: "Evenings" };
+// When the owner is usually there: one or more of mornings / afternoons / evenings, saved as "mornings,evenings", or "any" for any time
+const AV3 = ["mornings", "afternoons", "evenings"];
+const availList = v => v === "any" ? AV3.slice() : String(v || "").split(",").filter(x => AV3.includes(x));
+function availText(v) { const l = availList(v); if (!l.length) return ""; if (l.length === 3) return t("Any time");
+  const w = l.map(x => t(AVAIL[x])); return w.length === 1 ? w[0] : t("{a} and {b}", { a: w[0], b: w[1].toLowerCase() }); }
+function availPicker(v) { const l = availList(v);
+  return `<fieldset class="avail"><legend>${t("Owner usually available")}</legend>
+    ${AV3.map(k => `<label class="chk"><input type="checkbox" name="avail" value="${k}" ${l.includes(k) ? "checked" : ""}> ${t(AVAIL[k])}</label>`).join("")}
+    <label class="chk"><input type="checkbox" name="availAny" ${l.length === 3 ? "checked" : ""}> ${t("Any time")}</label></fieldset>`; }
+function availWire(root) { const any = root.querySelector("[name=availAny]"), bs = [...root.querySelectorAll("[name=avail]")]; if (!any) return;
+  any.onchange = () => bs.forEach(b => b.checked = any.checked); bs.forEach(b => b.onchange = () => any.checked = bs.every(x => x.checked)); }
+const availRead = form => { const l = new FormData(form).getAll("avail"); return l.length === 3 ? "any" : l.join(","); };
 async function checkIn(shopId) {
   if (Track.off()) return VIEWS[view]();
   if (needCam()) return;
@@ -1110,7 +1123,7 @@ async function checkIn(shopId) {
   if (p) S.setPosition({ driverId: user.id, lat: p.lat, lng: p.lng, acc: Math.round(p.acc || 0), at: Date.now(), source: NATIVE ? "app" : "phone" });
   modal(`<h2>${esc(s.name)}</h2>
     <p class="${far ? "warnbox" : "okbox"}">${setsLoc ? t("This shop had no location yet. Your current location is now saved as the shop's location ✓") : weak ? t("GPS is not accurate enough yet (±{n} m) to save this shop's location. Stand outside at the shop entrance and tap the shop again.", { n: Math.round(p.acc) }) : dist == null ? t("Location unavailable. Turn on location and allow it, or explain below.") : far ? t("You are {d} m from this shop (limit {l} m). The entry will be flagged for the office.", { d: dist, l: C.VISIT_RADIUS_M }) : t("At the shop ✓ ({d} m)", { d: dist })}</p>
-    ${s.avail ? `<p class="note small">${t("Owner usually available: {a}", { a: t(AVAIL[s.avail] || s.avail) })}</p>` : ""}
+    ${availText(s.avail) ? `<p class="note small">${t("Owner usually available: {a}", { a: availText(s.avail) })}</p>` : ""}
     <form id="f" class="form">
       <label>${t("Type")}<select name="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
       <div id="sellBox">${its.length ? `<fieldset class="fs"><legend>${t("Goods given to the shop")}</legend>${qtyFields(null, null, van.loaded ? van.left : null)}
@@ -1121,7 +1134,7 @@ async function checkIn(shopId) {
         <label>${t("Reason (required)")}<select name="reason"><option value="">${t("Choose…")}</option>${Object.entries(REASON).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
         <label>${t("Come back")}<select name="back">${Object.entries(BACK).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
         <div class="row" id="backWhen" hidden><label id="bdL">${t("Day")}<input type="date" name="backDate" min="${S.today()}"></label><label>${t("Time the owner is there")}<input type="time" name="backTime"></label></div>
-        <label>${t("Owner usually available")}<select name="avail">${Object.entries(AVAIL).map(([k, l]) => `<option value="${k}" ${k === (s.avail || "") ? "selected" : ""}>${t(l)}</option>`).join("")}</select></label></fieldset></div>
+        ${availPicker(s.avail)}</fieldset></div>
       <div class="row"><label>${t("Cash collected")}<input name="collected" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
       <label>${t("Currency")}<select name="currency">${C.CURRENCIES.map(c => `<option>${c}</option>`).join("")}</select></label></div>
       <p class="muted small" id="conv" hidden></p>
@@ -1136,6 +1149,7 @@ async function checkIn(shopId) {
       <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save visit")}</button></div>
     </form>`);
   const F = $("#f"), q = n => F.querySelector(`[name=${n}]`);
+  availWire(F);
   const sync = () => {
     const k = q("kind").value, sells = ["sale", "delivery"].includes(k);
     $("#sellBox").hidden = !sells; $("#nosBox").hidden = k !== "no-sale"; $("#awayBox").hidden = k === "no-sale";
@@ -1147,7 +1161,7 @@ async function checkIn(shopId) {
     $("#conv").hidden = cur !== "SLSH"; if (cur === "SLSH") $("#conv").innerHTML = rate ? esc(convNote(amt, rate.rate)) : `<span class="offtag">${t("No exchange rate set. Ask the office before recording shillings.")}</span>`;
   };
   F.addEventListener("input", sync); F.addEventListener("change", sync);
-  q("reason").addEventListener("change", () => { if (q("reason").value === "owner" && !q("back").value) { q("back").value = s.avail === "mornings" ? "tmam" : s.avail ? "tmpm" : "today"; sync(); } });
+  q("reason").addEventListener("change", () => { if (q("reason").value === "owner" && !q("back").value) { const al = availList(s.avail); q("back").value = al.length === 1 && al[0] === "mornings" ? "tmam" : al.length && !al.includes("mornings") ? "tmpm" : "today"; sync(); } });
   sync();
   const getPh = wirePhoto(() => `${s.name} · ${S.today()} ${nowTime()}${p ? ` · ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : ""}`);
   F.onsubmit = e => {
@@ -1171,7 +1185,7 @@ async function checkIn(shopId) {
     const info = {}; missing.forEach(([k]) => { const v = (f["m_" + k] || "").trim(); if (v) info[k] = v; });
     if (Object.keys(info).length) S.upsert("shops", { id: shopId, ...info, infoBy: user.id });
     if (firstVisit && +f.prev > 0) S.upsert("shops", { id: shopId, proposedBalance: { amount: +f.prev, currency: f.currency, by: user.id, at: Date.now(), ...(f.currency === "SLSH" ? { rate: rate.rate } : {}) } });
-    if (f.kind === "no-sale" && f.avail !== (s.avail || "")) S.upsert("shops", { id: shopId, avail: f.avail, availBy: user.id });
+    const av = availRead(F); if (f.kind === "no-sale" && av !== (s.avail || "")) S.upsert("shops", { id: shopId, avail: av, availBy: user.id });
     const v = { date: S.today(), time: nowTime(), driverId: user.id, dev: Device.model, devId: Device.id, shopId, lat: p ? p.lat : null, lng: p ? p.lng : null, dist,
       flagged: far || photoOld || !!dup || (lines.length > 0 && !van.loaded), unplanned, phash: ph.hash || null, cam: ph.cam || "file",
       ...(dup ? { dupPhoto: { visitId: dup.id, shopId: dup.shopId, date: dup.date } } : {}), kind: f.kind, sale, cartons, collected, currency: "USD", note: f.note.trim(), photo: true, photoOld,

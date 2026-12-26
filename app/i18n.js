@@ -429,6 +429,8 @@
     "at a shop": "tukaan buu joogay",
     "waiting in the car": "gaadhiga ayuu dhex fadhiyey",
     "Added at": "Waqtiga lagu daray",
+    "Any time": "Goor kasta",
+    "{a} and {b}": "{a} iyo {b}",
     "Now": "Hadda",
     "Open": "Fur",
     "deleted": "waa la tirtiray",
