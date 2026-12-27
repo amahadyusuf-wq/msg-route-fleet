@@ -1253,7 +1253,8 @@ function vanStock(driverId, d = S.today()) {
   visitsOn(d).filter(v => v.driverId === driverId).forEach(v => (v.lines || []).forEach(x => left[x.id] = (left[x.id] || 0) - (+x.qty || 0)));
   return { loaded: ls.length > 0, left, loads: ls };
 }
-const qtyFields = (sel, pre, max) => items().map(i => `<div class="qrow"><span><b>${esc(iname(i))}</b><small>${esc(i.unit || "")} · ${money(i.price, "USD")}${max ? " · " + t("{n} with you", { n: max[i.id] || 0 }) : ""}${sel === "store" ? " · " + t("{n} in store", { n: +i.stock || 0 }) : ""}</small></span>
+const unitT = u => u ? t(u[0].toUpperCase() + u.slice(1)) : "";
+const qtyFields = (sel, pre, max) => items().map(i => `<div class="qrow"><span><b>${esc(iname(i))}</b><small>${esc(unitT(i.unit))} · ${money(i.price, "USD")}${max ? " · " + t("{n} with you", { n: max[i.id] || 0 }) : ""}${sel === "store" ? " · " + t("{n} in store", { n: +i.stock || 0 }) : ""}</small></span>
   <input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${(pre || {})[i.id] || 0}"></div>`).join("");
 const readQty = f => { const o = {}; Object.keys(f).filter(k => k.startsWith("q_")).forEach(k => { const n = Math.max(0, Math.round(+f[k] || 0)); if (n) o[k.slice(2)] = n; }); return o; };
 const byWho = () => ({ by: user.name, uid: S.me ? S.me() : "", override: user.role !== "store" });
@@ -1274,7 +1275,7 @@ function storeView() {
       ${R.per.flatMap(p => p.rows.map(r => `<tr class="${r.diff ? "flag" : ""}"><td>${esc((S.get("drivers", p.driverId) || {}).name || "?")}</td><td>${esc(r.item.name)}</td><td class="num">${r.iss}</td><td class="num">${r.sold}</td><td class="num">${r.ret}</td><td class="num">${r.diff == null ? `<small class="muted">${t("not returned yet")}</small>` : r.diff > 0 ? t("{n} missing", { n: r.diff }) : r.diff < 0 ? t("{n} extra", { n: -r.diff }) : "0 ✓"}</td></tr>`)).join("")}</tbody></table>` : ""}
     <div class="head"><h2>${t("Items in the store")} <span class="count">${its.filter(i => i.active !== false).length}</span></h2>${canRun() ? `<button class="btn primary" data-act="additem">${t("+ Add item")}</button>` : ""}</div>
     <table class="tbl stack"><thead><tr><th>${t("Item")}</th><th>${t("Unit")}</th><th class="num">${t("Fixed price")}</th><th class="num">${t("On hand")}</th><th class="num">${t("Low level")}</th><th></th></tr></thead><tbody>
-    ${its.map(i => `<tr class="${i.active === false ? "voided" : low.includes(i) ? "flag" : ""}"><td><b>${esc(iname(i))}</b>${i.per ? `<br><small>${t("{n} pieces per unit", { n: esc(i.per) })}</small>` : ""}</td><td>${esc(i.unit || "")}</td><td class="num">${money(i.price, "USD")}</td><td class="num">${+i.stock || 0}</td><td class="num">${i.low ?? "—"}</td>
+    ${its.map(i => `<tr class="${i.active === false ? "voided" : low.includes(i) ? "flag" : ""}"><td><b>${esc(iname(i))}</b>${i.per ? `<br><small>${t("{n} pieces per unit", { n: esc(i.per) })}</small>` : ""}</td><td>${esc(unitT(i.unit))}</td><td class="num">${money(i.price, "USD")}</td><td class="num">${+i.stock || 0}</td><td class="num">${i.low ?? "—"}</td>
       <td class="row-act">${canRun() ? `<button class="btn ghost sm" data-act="edititem" data-id="${esc(i.id)}">${t("Edit")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No items yet.")}</td></tr>`}</tbody></table>
     <h2>${t("Stock in and counts")}</h2>
     ${moves.length ? `<ul class="list">${moves.map(m => `<li><div><b>${m.type === "in" ? t("Stock in") : t("Stock count")}</b> · ${esc(m.date)}<small>${esc(m.type === "in" ? qtyTxt(m.lines) : Object.entries(m.counted || {}).map(([id, q]) => `${itemName(id)} ${q} (${t("was")} ${(m.before || {})[id] ?? "?"})`).join(", "))}</small>
