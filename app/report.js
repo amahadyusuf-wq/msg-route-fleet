@@ -4,6 +4,7 @@
 (function (root) {
   const RED = "#e31e24", INK = "#23262b", MUTE = "#6b7280", LINE = "#e5e7eb", OK = "#1d7a4f";
   let NAMES = {}; const nm = v => NAMES[String(v || "").toLowerCase()] || v;
+  const iname = i => (i && i.brand ? i.brand + " · " : "") + ((i && i.name) || "?");
   const esc = v => String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const money = (n, c) => c === "SLSH" ? "SLSH " + Math.round(+n || 0).toLocaleString("en") : (n < 0 ? "-$" : "$") + Math.abs(+n || 0).toLocaleString("en", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const CUR = ["USD", "SLSH"];
@@ -239,10 +240,10 @@
       <h2>Exchange rate</h2><p>${O.rate ? `1 USD = <b>${(+O.rate.rate).toLocaleString("en")} SLSH</b>, set by ${esc(nm(O.rate.by))} on ${esc(fmtDay(O.rate.date, { day: "numeric", month: "short", year: "numeric" }))}${O.rate.note ? ` (${esc(O.rate.note)})` : ""}. Shilling amounts are converted to USD at the rate in force when they were recorded; each record keeps its own rate.` : "No exchange rate set."}
         ${O.ratesP.length > 1 ? `<br><span class="muted">Rate changes this period: ${O.ratesP.map(r => `${(+r.rate).toLocaleString("en")} by ${esc(nm(r.by))} (${esc(fmtDay(r.date))})`).join(" · ")}</span>` : ""}</p>
       <h2>Store and van stock</h2>
-      ${tbl(["Date", "Driver", "Item", "#Taken", "#Sold", "#Returned", "#Difference", "Issued by · received back by"], st.per.flatMap(p => p.rows.map((r, i) => `<tr><td>${i ? "" : esc(fmtDay(p.date, { weekday: "short", day: "numeric" }))}</td><td>${i ? "" : drv(p.driverId)}</td><td>${esc(r.item.name)}</td><td class="n">${r.iss}</td><td class="n">${r.sold}</td><td class="n">${r.ret}</td>
+      ${tbl(["Date", "Driver", "Item", "#Taken", "#Sold", "#Returned", "#Difference", "Issued by · received back by"], st.per.flatMap(p => p.rows.map((r, i) => `<tr><td>${i ? "" : esc(fmtDay(p.date, { weekday: "short", day: "numeric" }))}</td><td>${i ? "" : drv(p.driverId)}</td><td>${esc(iname(r.item))}</td><td class="n">${r.iss}</td><td class="n">${r.sold}</td><td class="n">${r.ret}</td>
         <td class="n ${r.diff ? "neg" : ""}">${r.diff == null ? '<span class="muted">not returned yet</span>' : r.diff > 0 ? r.diff + " missing" : r.diff < 0 ? -r.diff + " extra" : "0 ✓"}</td><td>${i ? "" : p.loads.map(l => `${l.issuedBy ? esc(l.issuedBy) + (l.issueOverride ? " (office override)" : "") : "not issued"} · ${l.returnedBy ? esc(l.returnedBy) + (l.returnOverride ? " (office override)" : "") : "—"}${l.approvedBy ? `<br><span class="muted">approved by ${esc(l.approvedBy)}</span>` : ""}`).join("<br>")}</td></tr>`)), "No loads taken from the store in this period.")}
       ${st.movements.length ? `<h3>Stock in and stock counts</h3>${tbl(["Date", "Type", "Items", "By", "Note"], st.movements.map(m => `<tr><td>${esc(fmtDay(m.date))}</td><td>${m.type === "in" ? "Stock in" : "Stock count"}</td><td>${esc(m.type === "in" ? qtyTxt(m.lines, st.byId) : Object.entries(m.counted || {}).map(([id, q]) => `${(st.byId[id] || {}).name || "?"} ${q} (was ${(m.before || {})[id] ?? "?"})`).join(", "))}</td><td>${who(m)}</td><td>${esc(m.note || m.reason || "")}</td></tr>`))}` : ""}
-      <h3>In the store now${st.low.length ? ` · <span class="neg">${st.low.length} low</span>` : ""}</h3>${tbl(["Item", "Unit", "#Price", "#On hand"], st.items.filter(i => i.active !== false).map(i => `<tr><td>${esc(i.name)}</td><td>${esc(i.unit || "")}</td><td class="n">${money(i.price, "USD")}</td><td class="n ${st.low.includes(i) ? "neg" : ""}">${+i.stock || 0}${st.low.includes(i) ? " · low" : ""}</td></tr>`), "No items set up yet.")}
+      <h3>In the store now${st.low.length ? ` · <span class="neg">${st.low.length} low</span>` : ""}</h3>${tbl(["Item", "Unit", "#Price", "#On hand"], st.items.filter(i => i.active !== false).map(i => `<tr><td>${esc(iname(i))}</td><td>${esc(i.unit || "")}</td><td class="n">${money(i.price, "USD")}</td><td class="n ${st.low.includes(i) ? "neg" : ""}">${+i.stock || 0}${st.low.includes(i) ? " · low" : ""}</td></tr>`), "No items set up yet.")}
       <h2>Fuel and odometer</h2>
       ${tbl(["Vehicle", "#Km (odometer)", "#Litres filled", "#Km per litre", "#Usual km/L", "Warnings"], O.fu.map(f => `<tr><td><b>${esc(f.v.plate)}</b></td><td class="n">${f.kmOdo}</td><td class="n">${f.litres}</td><td class="n">${f.kmL ?? "—"}</td><td class="n">${f.avg ?? "—"}</td><td>${f.flags.length ? f.flags.map(x => `<span class="neg">⚑ ${esc(x)}</span>`).join("<br>") : '<span class="muted">none</span>'}${f.daily.filter(x => x.missing).map(x => `<br><span class="muted">${esc(x.day)}: no ${x.missing} reading</span>`).join("")}</td></tr>`), "No fuel vouchers or odometer readings in this period.")}
       <h2>Visits with no sale (${O.nos.length})</h2>
@@ -364,9 +365,9 @@
     R.perDriver.forEach(p => { const owe = CUR.filter(k => (p.diff[k] || 0) > 0.5); if (owe.length) a.push({ t: `${owe.map(k => money(p.diff[k], k)).join(" + ")} collected by ${p.x.name} not yet recorded as handed in`, w: `${M} and ${p.x.name}` });
       p.hs.filter(h => h.disputed).forEach(h => a.push({ t: `${p.x.name} disputes the cash recorded on ${h.date} (${money(h.amount, h.currency)})`, w: M })); });
     ((O.st || {}).per || []).forEach(x => { const dn = (R.drvById[x.driverId] || {}).name || "?";
-      x.short.forEach(r => a.push({ t: `${r.item.name}: ${r.diff > 0 ? r.diff + " missing" : -r.diff + " extra"} (${dn}, ${x.date})`, w: `Storekeeper and ${dn}` }));
+      x.short.forEach(r => a.push({ t: `${iname(r.item)}: ${r.diff > 0 ? r.diff + " missing" : -r.diff + " extra"} (${dn}, ${x.date})`, w: `Storekeeper and ${dn}` }));
       if (x.open && x.date < today) a.push({ t: `Goods given to ${dn} on ${x.date} not yet taken back`, w: "Storekeeper" }); });
-    ((O.st || {}).low || []).forEach(i => a.push({ t: `${i.name} low in the store (${+i.stock || 0} left)`, w: M }));
+    ((O.st || {}).low || []).forEach(i => a.push({ t: `${iname(i)} low in the store (${+i.stock || 0} left)`, w: M }));
     (O.fu || []).forEach(f => f.flags.forEach(x => a.push({ t: `${f.v.plate}: ${x}`, w: M })));
     (O.fu || []).forEach(f => f.daily.filter(x => x.missing).forEach(x => a.push({ t: `No ${x.missing}-of-day odometer reading for ${f.v.plate} on ${x.day}`, w: (R.drvById[x.driverId] || {}).name || "Driver" })));
     R.perDriver.forEach(p => ((p.route || {}).parked || []).filter(c => c.kind === "wait" && !c.brk && c.to - c.from >= 20 * 60000).forEach(c =>
@@ -445,7 +446,7 @@
     if (fx.length) warn.push(`${fx.length} visit${fx.length > 1 ? "s" : ""} corrected or cancelled by the office`);
     if (p.track === "No tracking" && p.n) warn.push("no location tracking received");
     const O = R.ops || {};
-    ((O.st || {}).per || []).filter(x => x.driverId === p.x.id).forEach(x => { x.short.forEach(r => warn.push(`${r.diff > 0 ? r.diff + " missing" : -r.diff + " extra"}: ${r.item.name} (took ${r.iss}, sold ${r.sold}, returned ${r.ret}) on ${x.date}`)); if (x.open && x.date < (d.today || R.to)) warn.push(`load of ${x.date} not yet returned to the store`); });
+    ((O.st || {}).per || []).filter(x => x.driverId === p.x.id).forEach(x => { x.short.forEach(r => warn.push(`${r.diff > 0 ? r.diff + " missing" : -r.diff + " extra"}: ${iname(r.item)} (took ${r.iss}, sold ${r.sold}, returned ${r.ret}) on ${x.date}`)); if (x.open && x.date < (d.today || R.to)) warn.push(`load of ${x.date} not yet returned to the store`); });
     (O.fu || []).forEach(f => f.daily.filter(x => x.driverId === p.x.id && x.missing).forEach(x => out.push(`No ${x.missing}-of-day odometer reading for ${f.v.plate} on ${x.day}.`)));
     const nosD = (O.nos || []).filter(v => v.driverId === p.x.id); if (nosD.length) out.push(`${nosD.length} visit${nosD.length > 1 ? "s" : ""} with no sale (${[...new Set(nosD.map(v => (REASON[v.reason] || "no reason").toLowerCase()))].join(", ")}).`);
     const misR = (O.missed || []).filter(r => r.driverId === p.x.id); if (misR.length) warn.push(`${misR.length} booked return visit${misR.length > 1 ? "s" : ""} missed`);

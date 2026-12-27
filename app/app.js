@@ -433,7 +433,7 @@ function todayView() {
     ${S.all("shops").some(s => s.status === "pending") ? `<p class="note"><a href="#shops">${t("{n} new shops added by drivers are waiting for approval.", { n: S.all("shops").filter(s => s.status === "pending").length })}</a></p>` : ""}
     ${S.isSample() ? `<p class="note">${t("Showing sample data. Replace it in Settings when you're ready to load MSG's real shops.")}</p>` : ""}
     ${(() => { const n = S.all("loads").filter(l => l.status === "requested").length; return n ? `<p class="note"><a href="#store">${t("{n} load request(s) from drivers waiting for approval.", { n })}</a></p>` : ""; })()}
-    ${(() => { const lw = S.all("items").filter(i => i.active !== false && i.low != null && i.low !== "" && (+i.stock || 0) <= +i.low); return lw.length ? `<p class="note"><a href="#store">${t("Low in the store: {l}", { l: esc(lw.map(i => i.name).join(", ")) })}</a></p>` : ""; })()}
+    ${(() => { const lw = S.all("items").filter(i => i.active !== false && i.low != null && i.low !== "" && (+i.stock || 0) <= +i.low); return lw.length ? `<p class="note"><a href="#store">${t("Low in the store: {l}", { l: esc(lw.map(i => iname(i)).join(", ")) })}</a></p>` : ""; })()}
     <div class="kpis">
       <div class="kpi"><small>${t("Shop visits")}</small><b>${done}<span>/${planned}</span></b><div class="bar"><i style="width:${planned ? Math.round(done / planned * 100) : 0}%"></i></div></div>
       <div class="kpi"><small>${t("Sales today")}</small><b>${esc(fmtTot(tt, "sale"))}</b></div>
@@ -806,7 +806,7 @@ const HIST_COLS = [["", "All"], ["shops", "Shops"], ["handovers", "Cash received
 const HIST_FIELDS = { at: "Time", addedAt: "Added at", name: "Name", owner: "Owner", phone: "Phone", notes: "Notes", note: "Notes", zone: "Zone", status: "Status", balance: "Money owed", proposedBalance: "Opening balance (proposed)",
   location: "Location", plate: "Plate", type: "Type", trackerId: "Tracker ID", vehicleId: "Vehicle", driverId: "Driver", addedBy: "Added by", amount: "Amount", currency: "Currency", date: "Date",
   active: "Active", role: "Role", dailyReport: "Daily report email", email: "Email", login: "Phone", pin: "PIN", sale: "Value of goods", collected: "Cash collected", cartons: "Cartons sold", kind: "Type", void: "Cancelled", reason: "Reason", device: "Phone used", rejectedPhone: "Phone rejected",
-  price: "Price", unit: "Unit", low: "Low level", per: "Pieces per unit", rate: "Rate", litres: "Litres", station: "Station", no: "Number", requested: "Requested", approved: "Approved", issued: "Issued", returned: "Returned",
+  price: "Price", unit: "Unit", low: "Low level", per: "Pieces per unit", brand: "Brand", rate: "Rate", litres: "Litres", station: "Station", no: "Number", requested: "Requested", approved: "Approved", issued: "Issued", returned: "Returned",
   approvedBy: "Approved by", issuedBy: "Issued by", returnedBy: "Returned to", by: "By", lines: "Items", counted: "Counted", before: "Before", filled: "Filled", receivedAt: "Received", override: "Office override" };
 function histVal(f, v) {
   if (v === "" || v == null) return "—";
@@ -1176,7 +1176,7 @@ async function checkIn(shopId) {
     const sells = ["sale", "delivery"].includes(f.kind);
     let sale = 0, cartons = 0, lines = [];
     if (sells && its.length) {
-      lines = its.map(i => ({ id: i.id, name: i.name, qty: Math.max(0, Math.round(+f["q_" + i.id] || 0)), price: +i.price || 0 })).filter(x => x.qty);
+      lines = its.map(i => ({ id: i.id, name: iname(i), qty: Math.max(0, Math.round(+f["q_" + i.id] || 0)), price: +i.price || 0 })).filter(x => x.qty);
       const over = van.loaded ? lines.filter(x => x.qty > (van.left[x.id] || 0)) : [];
       if (over.length) return toast(t("You only have {n} of {i} with you.", { n: van.left[over[0].id] || 0, i: over[0].name }));
       sale = Math.round(lines.reduce((a, x) => a + x.qty * x.price, 0) * 100) / 100; cartons = lines.reduce((a, x) => a + x.qty, 0);
@@ -1240,8 +1240,10 @@ const photoIn = (n, l) => `${camInput(n, l)}<img id="pv_${n}" class="pv" hidden 
 const wireNamed = (n, stamp) => wireCam(n, stamp, "#pv_" + n, null);
 
 /* ---------- ITEMS AND STOCK ---------- */
-const items = () => S.all("items").filter(i => i.active !== false).sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-const itemName = id => (S.get("items", id) || { name: "?" }).name;
+// an item is shown as "Brand · Name" when it has a brand
+const iname = i => (i && i.brand ? i.brand + " · " : "") + ((i && i.name) || "?");
+const items = () => S.all("items").filter(i => i.active !== false).sort((a, b) => iname(a).localeCompare(iname(b)));
+const itemName = id => iname(S.get("items", id));
 const qtyTxt = m => Object.entries(Array.isArray(m) ? Object.fromEntries(m.map(x => [x.id, x.qty])) : m || {}).filter(([, q]) => +q).map(([id, q]) => `${q} × ${itemName(id)}`).join(", ") || "—";
 const LOAD_ST = { requested: "Requested", approved: "Approved, waiting at the store", issued: "Issued by the store", received: "Received by the driver", returned: "Returned to the store" };
 // what a driver still carries today: issued − sold at shops (returned loads are closed)
@@ -1251,13 +1253,13 @@ function vanStock(driverId, d = S.today()) {
   visitsOn(d).filter(v => v.driverId === driverId).forEach(v => (v.lines || []).forEach(x => left[x.id] = (left[x.id] || 0) - (+x.qty || 0)));
   return { loaded: ls.length > 0, left, loads: ls };
 }
-const qtyFields = (sel, pre, max) => items().map(i => `<div class="qrow"><span><b>${esc(i.name)}</b><small>${esc(i.unit || "")} · ${money(i.price, "USD")}${max ? " · " + t("{n} with you", { n: max[i.id] || 0 }) : ""}${sel === "store" ? " · " + t("{n} in store", { n: +i.stock || 0 }) : ""}</small></span>
+const qtyFields = (sel, pre, max) => items().map(i => `<div class="qrow"><span><b>${esc(iname(i))}</b><small>${esc(i.unit || "")} · ${money(i.price, "USD")}${max ? " · " + t("{n} with you", { n: max[i.id] || 0 }) : ""}${sel === "store" ? " · " + t("{n} in store", { n: +i.stock || 0 }) : ""}</small></span>
   <input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${(pre || {})[i.id] || 0}"></div>`).join("");
 const readQty = f => { const o = {}; Object.keys(f).filter(k => k.startsWith("q_")).forEach(k => { const n = Math.max(0, Math.round(+f[k] || 0)); if (n) o[k.slice(2)] = n; }); return o; };
 const byWho = () => ({ by: user.name, uid: S.me ? S.me() : "", override: user.role !== "store" });
 
 function storeView() {
-  const its = S.all("items").sort((a, b) => (a.name || "").localeCompare(b.name || "")), ls = S.all("loads").filter(l => l.date === date).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const its = S.all("items").sort((a, b) => iname(a).localeCompare(iname(b))), ls = S.all("loads").filter(l => l.date === date).sort((a, b) => (a.at || 0) - (b.at || 0));
   const low = its.filter(i => i.active !== false && i.low !== "" && i.low != null && (+i.stock || 0) <= +i.low);
   const R = MSGReport.stockOf({ items: its, loads: S.all("loads"), visits: S.all("visits"), stock: S.all("stock"), from: date, to: date });
   const moves = S.all("stock").slice().sort((a, b) => b.at - a.at).slice(0, 15);
@@ -1265,14 +1267,14 @@ function storeView() {
   <div class="page">
     <div class="head"><h1>${t("Store")}</h1><div class="actions"><input type="date" id="stDate" value="${esc(date)}">${canRun() ? `<button class="btn" data-act="loadnew">${t("+ Load for a driver")}</button>` : ""}${canStore() ? `<button class="btn" data-act="stockin">${t("+ Stock in")}</button><button class="btn" data-act="stockcount">${t("Stock count")}</button>` : ""}</div></div>
     ${!its.length ? `<p class="note">${t("No items yet: add items first. The item list (name, unit, fixed price) can be added at any time.")}</p>` : ""}
-    ${low.length ? `<p class="warnbox">${t("Low in the store: {l}", { l: esc(low.map(i => `${i.name} (${+i.stock || 0})`).join(", ")) })}</p>` : ""}
+    ${low.length ? `<p class="warnbox">${t("Low in the store: {l}", { l: esc(low.map(i => `${iname(i)} (${+i.stock || 0})`).join(", ")) })}</p>` : ""}
     <h2>${t("Morning loads")} <span class="count">${ls.length}</span></h2>
     ${ls.length ? `<div class="cards">${ls.map(loadCard).join("")}</div>` : `<p class="muted">${t("No loads on this day.")}</p>`}
     ${R.per.some(p => p.rows.length) ? `<h2>${t("Taken, sold and returned")}</h2><table class="tbl stack"><thead><tr><th>${t("Driver")}</th><th>${t("Item")}</th><th class="num">${t("Taken")}</th><th class="num">${t("Sold")}</th><th class="num">${t("Returned")}</th><th class="num">${t("Difference")}</th></tr></thead><tbody>
       ${R.per.flatMap(p => p.rows.map(r => `<tr class="${r.diff ? "flag" : ""}"><td>${esc((S.get("drivers", p.driverId) || {}).name || "?")}</td><td>${esc(r.item.name)}</td><td class="num">${r.iss}</td><td class="num">${r.sold}</td><td class="num">${r.ret}</td><td class="num">${r.diff == null ? `<small class="muted">${t("not returned yet")}</small>` : r.diff > 0 ? t("{n} missing", { n: r.diff }) : r.diff < 0 ? t("{n} extra", { n: -r.diff }) : "0 ✓"}</td></tr>`)).join("")}</tbody></table>` : ""}
     <div class="head"><h2>${t("Items in the store")} <span class="count">${its.filter(i => i.active !== false).length}</span></h2>${canRun() ? `<button class="btn primary" data-act="additem">${t("+ Add item")}</button>` : ""}</div>
     <table class="tbl stack"><thead><tr><th>${t("Item")}</th><th>${t("Unit")}</th><th class="num">${t("Fixed price")}</th><th class="num">${t("On hand")}</th><th class="num">${t("Low level")}</th><th></th></tr></thead><tbody>
-    ${its.map(i => `<tr class="${i.active === false ? "voided" : low.includes(i) ? "flag" : ""}"><td><b>${esc(i.name)}</b>${i.per ? `<br><small>${t("{n} pieces per unit", { n: esc(i.per) })}</small>` : ""}</td><td>${esc(i.unit || "")}</td><td class="num">${money(i.price, "USD")}</td><td class="num">${+i.stock || 0}</td><td class="num">${i.low ?? "—"}</td>
+    ${its.map(i => `<tr class="${i.active === false ? "voided" : low.includes(i) ? "flag" : ""}"><td><b>${esc(iname(i))}</b>${i.per ? `<br><small>${t("{n} pieces per unit", { n: esc(i.per) })}</small>` : ""}</td><td>${esc(i.unit || "")}</td><td class="num">${money(i.price, "USD")}</td><td class="num">${+i.stock || 0}</td><td class="num">${i.low ?? "—"}</td>
       <td class="row-act">${canRun() ? `<button class="btn ghost sm" data-act="edititem" data-id="${esc(i.id)}">${t("Edit")}</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">${t("No items yet.")}</td></tr>`}</tbody></table>
     <h2>${t("Stock in and counts")}</h2>
     ${moves.length ? `<ul class="list">${moves.map(m => `<li><div><b>${m.type === "in" ? t("Stock in") : t("Stock count")}</b> · ${esc(m.date)}<small>${esc(m.type === "in" ? qtyTxt(m.lines) : Object.entries(m.counted || {}).map(([id, q]) => `${itemName(id)} ${q} (${t("was")} ${(m.before || {})[id] ?? "?"})`).join(", "))}</small>
@@ -1292,16 +1294,17 @@ function loadCard(l) {
 }
 function itemForm(i = {}) {
   modal(`<h2>${i.id ? t("Edit item") : t("New item")}</h2><form id="f" class="form">
-    <label>${t("Item name")}<input name="name" required value="${esc(i.name)}"></label>
-    <div class="row"><label>${t("Unit")}<select name="unit">${["carton", "box", "piece"].map(u => `<option value="${u}" ${u === i.unit ? "selected" : ""}>${t(u[0].toUpperCase() + u.slice(1))}</option>`).join("")}</select></label>
-    <label>${t("Pieces per unit")}<input name="per" type="number" min="0" step="1" value="${esc(i.per ?? "")}"></label></div>
-    <div class="row"><label>${t("Fixed price (USD)")}<input name="price" type="number" min="0" step="any" required value="${esc(i.price ?? "")}"></label>
-    <label>${t("Low-stock warning level")}<input name="low" type="number" min="0" step="1" value="${esc(i.low ?? "")}"></label></div>
-    <label>${t("Status")}<select name="active"><option value="1">${t("Active")}</option><option value="0" ${i.active === false ? "selected" : ""}>${t("Inactive")}</option></select></label>
+    <label>${t("Brand")}<input name="brand" value="${esc(i.brand || "")}"><small class="hint">${t("The make of the product, e.g. Coca-Cola. Leave empty if none.")}</small></label>
+    <label>${t("Item name")}<input name="name" required value="${esc(i.name)}"><small class="hint">${t("What the product is, with its size, e.g. Soda 330 ml.")}</small></label>
+    <div class="row"><label>${t("Unit")}<select name="unit">${["carton", "box", "piece"].map(u => `<option value="${u}" ${u === i.unit ? "selected" : ""}>${t(u[0].toUpperCase() + u.slice(1))}</option>`).join("")}</select><small class="hint">${t("How it is counted, loaded and sold.")}</small></label>
+    <label>${t("Pieces per unit")}<input name="per" type="number" min="0" step="1" value="${esc(i.per ?? "")}"><small class="hint">${t("How many pieces are in one carton or box, e.g. 24.")}</small></label></div>
+    <div class="row"><label>${t("Fixed price (USD)")}<input name="price" type="number" min="0" step="any" required value="${esc(i.price ?? "")}"><small class="hint">${t("The price of one carton or box, not one piece.")}</small></label>
+    <label>${t("Low-stock warning level")}<input name="low" type="number" min="0" step="1" value="${esc(i.low ?? "")}"><small class="hint">${t("Warn when the store has this many or fewer left.")}</small></label></div>
+    <label>${t("Status")}<select name="active"><option value="1">${t("Active")}</option><option value="0" ${i.active === false ? "selected" : ""}>${t("Inactive")}</option></select><small class="hint">${t("Inactive items can no longer be loaded or sold; their history stays.")}</small></label>
     ${i.id ? `<p class="muted small">${t("Stock on hand changes only through stock in, loads, returns and stock counts.")}</p>` : `<p class="muted small">${t("Add the quantity in the store with \"Stock in\" or \"Stock count\".")}</p>`}
     <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    S.upsert("items", { id: i.id, name: f.name.trim(), unit: f.unit, per: f.per === "" ? null : +f.per, price: +f.price || 0, low: f.low === "" ? null : +f.low, active: f.active === "1", ...(i.id ? {} : { stock: 0 }) });
+    S.upsert("items", { id: i.id, brand: (f.brand || "").trim(), name: f.name.trim(), unit: f.unit, per: f.per === "" ? null : +f.per, price: +f.price || 0, low: f.low === "" ? null : +f.low, active: f.active === "1", ...(i.id ? {} : { stock: 0 }) });
     closeModal(); toast(t("Item saved")); VIEWS[view](); };
 }
 function stockInForm() {
@@ -1317,7 +1320,7 @@ function stockInForm() {
 function stockCountForm() {
   if (!items().length) return toast(t("No items yet: add items first."));
   modal(`<h2>${t("Stock count")}</h2><p class="muted">${t("Enter what is physically in the store. Any difference needs a reason.")}</p><form id="f" class="form">
-    ${items().map(i => `<div class="qrow"><span><b>${esc(i.name)}</b><small>${t("System says {n}", { n: +i.stock || 0 })}</small></span><input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${+i.stock || 0}"></div>`).join("")}
+    ${items().map(i => `<div class="qrow"><span><b>${esc(iname(i))}</b><small>${t("System says {n}", { n: +i.stock || 0 })}</small></span><input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${+i.stock || 0}"></div>`).join("")}
     <label>${t("Reason for any difference")}<input name="reason"></label>
     <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save count")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)), counted = {}, before = {}, delta = {};
@@ -1357,7 +1360,7 @@ function returnForm(l) {
   const v = vanStock(l.driverId, l.date), exp = {}; Object.entries(v.left).forEach(([id, q]) => { if (q > 0) exp[id] = q; });
   modal(`<h2>${t("Take back goods")}</h2><p><b>${esc((S.get("drivers", l.driverId) || {}).name || "")}</b> · ${esc(l.date)}</p>
     <p class="muted small">${t("Count what the driver brings back. Filled in with what the system expects (taken − sold).")}</p>
-    <form id="f" class="form">${items().filter(i => (l.issued || {})[i.id] || exp[i.id]).map(i => `<div class="qrow"><span><b>${esc(i.name)}</b><small>${t("Expected {n}", { n: exp[i.id] || 0 })}</small></span><input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${exp[i.id] || 0}"></div>`).join("")}
+    <form id="f" class="form">${items().filter(i => (l.issued || {})[i.id] || exp[i.id]).map(i => `<div class="qrow"><span><b>${esc(iname(i))}</b><small>${t("Expected {n}", { n: exp[i.id] || 0 })}</small></span><input name="q_${esc(i.id)}" type="number" min="0" step="1" inputmode="numeric" value="${exp[i.id] || 0}"></div>`).join("")}
     ${user.role !== "store" ? `<p class="note small">${t("You are not the storekeeper: this will be recorded as an office override with your name.")}</p>` : ""}
     <div class="btns"><span></span><button type="button" class="btn ghost" data-act="close">${t("Cancel")}</button><button class="btn primary">${t("Save return")}</button></div></form>`);
   $("#f").onsubmit = e => { e.preventDefault(); const q = readQty(Object.fromEntries(new FormData(e.target)));

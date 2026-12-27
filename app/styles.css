@@ -150,3 +150,4 @@ small.ok{color:var(--ok);display:block}
 .hist .now{display:block;margin:4px 0;color:#1f6b3a}.hist .hopen{float:right;margin-top:-2px}
 @keyframes flash{0%,60%{background:#fff3b0}100%{background:transparent}}.flash{animation:flash 2.5s ease-out}
 fieldset.avail{border:0;padding:0;margin:4px 0 8px;display:flex;flex-wrap:wrap;gap:6px 14px}fieldset.avail legend{width:100%;font-weight:600;margin-bottom:4px;padding:0}fieldset.avail .chk{display:flex;align-items:center;gap:6px;font-weight:400}
+.form small.hint{display:block;font-weight:400;color:#6b7480;font-size:12px;margin-top:3px;line-height:1.35}
