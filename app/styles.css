@@ -151,3 +151,8 @@ small.ok{color:var(--ok);display:block}
 @keyframes flash{0%,60%{background:#fff3b0}100%{background:transparent}}.flash{animation:flash 2.5s ease-out}
 fieldset.avail{border:0;padding:0;margin:4px 0 8px;display:flex;flex-wrap:wrap;gap:6px 14px}fieldset.avail legend{width:100%;font-weight:600;margin-bottom:4px;padding:0}fieldset.avail .chk{display:flex;align-items:center;gap:6px;font-weight:400}
 .form small.hint{display:block;font-weight:400;color:#6b7480;font-size:12px;margin-top:3px;line-height:1.35}
+.qh{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:1px solid #c9cdd3;background:#fff;color:#e31e24;font-weight:800;font-size:13px;cursor:pointer;vertical-align:middle;margin-left:6px;padding:0;line-height:1}
+.hsearch{width:100%;font-size:16px;padding:12px 14px;border:1px solid #c9cdd3;border-radius:10px;margin:6px 0 12px}
+details.faq{background:#fff;border:1px solid #e4e6ea;border-radius:10px;padding:10px 14px;margin:0 0 8px}details.faq summary{font-weight:700;cursor:pointer}details.faq ol{margin:8px 0;padding-left:20px}details.faq li{margin:4px 0}
+.card.hq.open{border-left:3px solid #e31e24}.card.hq .ans{background:#f1f8f3;border-radius:8px;padding:8px 10px}
+#hpop{position:fixed;inset:0;background:rgba(20,24,30,.45);z-index:3000;display:flex;align-items:center;justify-content:center;padding:16px}#hpop .hpbox{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:18px 20px;max-height:85vh;overflow:auto}#hpop ol{padding-left:20px}#hpop li{margin:6px 0}

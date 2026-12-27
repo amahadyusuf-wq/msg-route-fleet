@@ -26,7 +26,7 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && ["admin", "office", "manager"].includes(user.role);
 const ROLE = { admin: "Admin", manager: "Manager", office: "Office", store: "Storekeeper", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "histopen", "savepdf", "rpshow", "rpclear", "rpplay"];
+const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "histopen", "helpgo", "helpq", "savepdf", "rpshow", "rpclear", "rpplay"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
@@ -70,12 +70,12 @@ $("#cloudLogin").onsubmit = async e => {
 $("#logout").onclick = async () => { try { sessionStorage.removeItem("msg-user"); } catch (e) {} Track.stop(); await S.signOut(); showLogin(); };
 
 const NAV = {
-  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"], ["help", "Guides"]],
-  manager: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["help", "Guides"]],
-  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["help", "Guides"]],
-  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["help", "Guides"]],
-  store: [["store", "Store"], ["help", "Guides"]],
-  driver: [["myroute", "My route"], ["map", "Map"], ["help", "Guide"]]
+  admin: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["staff", "Office team"], ["settings", "Settings"], ["help", "Help & guides"]],
+  manager: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["help", "Help & guides"]],
+  office: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["routes", "Routes"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["help", "Help & guides"]],
+  viewer: [["map", "Live map"], ["today", "Today"], ["shops", "Shops"], ["store", "Store"], ["fuel", "Fuel"], ["team", "Drivers & vehicles"], ["visits", "Visits"], ["reports", "Reports"], ["history", "Change history"], ["help", "Help & guides"]],
+  store: [["store", "Store"], ["help", "Help & guides"]],
+  driver: [["myroute", "My route"], ["map", "Map"], ["help", "Help"]]
 };
 function start() {
   $("#login").hidden = true; $("#app").hidden = false;
@@ -426,7 +426,7 @@ function todayView() {
   const missed = routes.flatMap(r => (r.shopIds || []).filter(id => !vs.some(v => v.shopId === id)).map(id => ({ s: S.get("shops", id), d: S.get("drivers", r.driverId) }))).filter(x => x.s);
   $("#main").innerHTML = `
   <div class="page">
-    ${phoneBanner()}
+    ${phoneBanner()}${helpNote()}
     <h1>${t("Today")}, ${new Date().toLocaleDateString(T.lang === "so" ? "so-SO" : undefined, { weekday: "long", day: "numeric", month: "long" })}</h1>
     ${(() => { const n = vs.filter(v => v.unplanned).length; return n ? `<p class="note"><a href="#visits">${t("{n} unplanned visits today (shops not on the driver's route).", { n })}</a></p>` : ""; })()}
     ${S.all("shops").some(s => s.proposedBalance) ? `<p class="note"><a href="#shops">${t("{n} opening balances from drivers are waiting for confirmation.", { n: S.all("shops").filter(s => s.proposedBalance).length })}</a></p>` : ""}
@@ -522,7 +522,7 @@ function routesView() {
   const drivers = S.all("drivers").filter(d => d.active !== false);
   $("#main").innerHTML = `
   <div class="page">
-    <div class="head"><h1>${t("Daily routes")}</h1><div class="actions"><input type="date" id="rDate" value="${esc(date)}"><button class="btn" data-act="copyroutes">${t("Copy from previous day")}</button></div></div>
+    <div class="head"><h1>${t("Daily routes")} ${qh("s_route")}</h1><div class="actions"><input type="date" id="rDate" value="${esc(date)}"><button class="btn" data-act="copyroutes">${t("Copy from previous day")}</button></div></div>
     <p class="muted">${t("Assign each driver a vehicle and the shops to visit. Tick a whole zone at once, or single shops.")}</p>
     ${revisitPlanCard()}
     <div class="cards">${drivers.map(d => {
@@ -702,7 +702,7 @@ function reportsView() {
       <select id="rd">${opt("", t("All drivers"), r.driver)}${S.all("drivers").map(x => opt(x.id, t("Driver sheet: {n}", { n: x.name }), r.driver)).join("")}</select>
     </div>
     <style>${rep.css}</style><div id="rptBox">${rep.html}</div>
-    <div class="card"><b>${t("Cash received from drivers")} <span class="count">${hs.length}</span></b>
+    <div class="card"><b>${t("Cash received from drivers")} <span class="count">${hs.length}</span> ${qh("s_cash")}</b>
       <p class="muted small">${t("Record the cash each driver hands in at the office. The report compares it with the cash collected from shops.")}</p>
       <table class="tbl"><thead><tr><th>${t("Date")}</th><th>${t("Driver")}</th><th class="num">${t("Amount")}</th><th>${t("Note")}</th><th>${t("Received by")}</th><th></th></tr></thead><tbody>
       ${hs.map(h => `<tr><td>${esc(h.date)}</td><td>${esc((S.get("drivers", h.driverId) || {}).name || "?")}</td><td class="num">${esc(money(h.amount, h.currency))}${h.cashCur === "SLSH" ? `<br><small>${esc(convNote(h.cashAmt, h.rate))}</small>` : ""}</td><td>${esc(h.note || "")}</td><td>${esc(h.by || "")}</td>
@@ -899,7 +899,7 @@ function cashCard() {
   visitsOn(S.today()).filter(v => v.driverId === user.id).forEach(v => { const c = v.cashCur || v.currency || "USD", a = v.cashCur ? +v.cashAmt : +v.collected; if (a) col[c] = (col[c] || 0) + a; });
   hs.filter(h => h.date === S.today() && !h.disputed).forEach(h => { const c = h.cashCur || h.currency; handed[c] = (handed[c] || 0) + (+(h.cashCur ? h.cashAmt : h.amount) || 0); });
   const left = Object.keys({ ...col, ...handed }).map(c => [c, (col[c] || 0) - (handed[c] || 0)]).filter(([, a]) => Math.abs(a) > 0.009);
-  return `<div class="card"><b>${t("Cash")}</b>
+  return `<div class="card"><b>${t("Cash")} ${qh("d_cash")}</b>
     <p class="small">${t("Cash with you from today")}: <b>${left.length ? left.map(([c, a]) => esc(money(a, c))).join(" + ") : esc(money(0, "USD"))}</b></p>
     ${todo.map(h => `<div class="note">${t("The office recorded {a} received from you on {d}.", { a: esc(h.cashCur ? money(h.cashAmt, h.cashCur) : money(h.amount, h.currency)), d: esc(h.date) })}
       <div class="btns"><button class="btn primary sm" data-act="hok" data-id="${esc(h.id)}">${t("Confirm")}</button><button class="btn sm" data-act="hno" data-id="${esc(h.id)}">${t("Not correct")}</button></div></div>`).join("")}
@@ -923,7 +923,7 @@ function myRouteView() {
   const v = S.get("vehicles", (r && r.vehicleId) || (S.get("drivers", user.id) || {}).vehicleId), tt = totals(vs);
   $("#main").innerHTML = offBlock() + `
   <div class="page narrow">
-    <h1>${t("My route today")}</h1>
+    <h1>${t("My route today")}</h1>${helpNote()}
     <p class="muted">${v ? t("Vehicle") + " " + esc(v.plate) + " · " : ""}${r ? t("{n} shops", { n: ids.length }) : t("No route assigned yet. Contact the office.")}</p>
     <div class="share on"><div><b>${t("Location sharing is on")} ✓</b>
       <small>${NATIVE ? (Track.bg() ? t("It keeps working when the screen is off.") : t("Keep the app open: background sharing could not start on this phone.")) : t("Works only while this page is open. Install the MSG Route & Fleet app for all-day tracking.")}</small></div></div>
@@ -1124,7 +1124,7 @@ async function checkIn(shopId) {
   const far = dist == null || dist > C.VISIT_RADIUS_M;
   const its = items(), van = vanStock(user.id), rate = curRate();
   if (p) S.setPosition({ driverId: user.id, lat: p.lat, lng: p.lng, acc: Math.round(p.acc || 0), at: Date.now(), source: NATIVE ? "app" : "phone" });
-  modal(`<h2>${esc(s.name)}</h2>
+  modal(`<h2>${esc(s.name)} ${qh("d_visit")}</h2>
     <p class="${far ? "warnbox" : "okbox"}">${setsLoc ? t("This shop had no location yet. Your current location is now saved as the shop's location ✓") : weak ? t("GPS is not accurate enough yet (±{n} m) to save this shop's location. Stand outside at the shop entrance and tap the shop again.", { n: Math.round(p.acc) }) : dist == null ? t("Location unavailable. Turn on location and allow it, or explain below.") : far ? t("You are {d} m from this shop (limit {l} m). The entry will be flagged for the office.", { d: dist, l: C.VISIT_RADIUS_M }) : t("At the shop ✓ ({d} m)", { d: dist })}</p>
     ${availText(s.avail) ? `<p class="note small">${t("Owner usually available: {a}", { a: availText(s.avail) })}</p>` : ""}
     <form id="f" class="form">
@@ -1133,7 +1133,7 @@ async function checkIn(shopId) {
           <p class="small">${t("Value of goods")}: <b id="vt">$0</b> <span class="muted">${t("(fixed prices)")}</span></p>${!van.loaded ? `<p class="note small">${t("You have no load from the store today. The visit will be flagged for the office.")}</p>` : ""}</fieldset>`
         : `<div class="row"><label>${t("Value of goods")} (USD)<input name="sale" type="number" step="any" min="0" value="0" inputmode="decimal"></label>
           <label>${t("Cartons sold")}<input name="cartons" type="number" min="0" step="1" value="0" inputmode="numeric"></label></div>`}</div>
-      <div id="nosBox" hidden><fieldset class="fs"><legend>${t("Why no sale?")}</legend>
+      <div id="nosBox" hidden><fieldset class="fs"><legend>${t("Why no sale?")} ${qh("d_nosale")}</legend>
         <label>${t("Reason (required)")}<select name="reason"><option value="">${t("Choose…")}</option>${Object.entries(REASON).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
         <label>${t("Come back")}<select name="back">${Object.entries(BACK).map(([k, l]) => `<option value="${k}">${t(l)}</option>`).join("")}</select></label>
         <div class="row" id="backWhen" hidden><label id="bdL">${t("Day")}<input type="date" name="backDate" min="${S.today()}"></label><label>${t("Time the owner is there")}<input type="time" name="backTime"></label></div>
@@ -1218,7 +1218,7 @@ const canStore = () => canRun() || (!!user && user.role === "store");           
 const rateOld = r => r && Date.now() - r.at > (C.RATE_WARN_DAYS || 7) * 864e5;
 function rateCard() {
   const r = curRate(), rs = rates();
-  return `<div class="card"><div class="card-h"><b>${t("Exchange rate")}</b>${canRun() ? `<button class="btn sm" data-act="setrate">${t("Change rate")}</button>` : ""}</div>
+  return `<div class="card"><div class="card-h"><b>${t("Exchange rate")} ${qh("s_rate")}</b>${canRun() ? `<button class="btn sm" data-act="setrate">${t("Change rate")}</button>` : ""}</div>
     ${r ? `<p class="rate-big">1 USD = ${(+r.rate).toLocaleString()} SLSH</p><p class="muted small">${t("Set by {n}, {t}", { n: esc(nm(r.by)), t: esc(when(r.at)) })}${r.note ? " · " + esc(r.note) : ""}</p>`
       : `<p class="warnbox small">${t("No exchange rate set yet. Shilling amounts cannot be recorded until the office sets one.")}</p>`}
     ${rateOld(r) ? `<p class="warnbox small">${t("The rate has not been updated for {n} days. Check it is still correct.", { n: Math.floor((Date.now() - r.at) / 864e5) })}</p>` : ""}
@@ -1268,7 +1268,7 @@ function storeView() {
     <div class="head"><h1>${t("Store")}</h1><div class="actions"><input type="date" id="stDate" value="${esc(date)}">${canRun() ? `<button class="btn" data-act="loadnew">${t("+ Load for a driver")}</button>` : ""}${canStore() ? `<button class="btn" data-act="stockin">${t("+ Stock in")}</button><button class="btn" data-act="stockcount">${t("Stock count")}</button>` : ""}</div></div>
     ${!its.length ? `<p class="note">${t("No items yet: add items first. The item list (name, unit, fixed price) can be added at any time.")}</p>` : ""}
     ${low.length ? `<p class="warnbox">${t("Low in the store: {l}", { l: esc(low.map(i => `${iname(i)} (${+i.stock || 0})`).join(", ")) })}</p>` : ""}
-    <h2>${t("Morning loads")} <span class="count">${ls.length}</span></h2>
+    <h2>${t("Morning loads")} <span class="count">${ls.length}</span> ${qh("s_load")}</h2>
     ${ls.length ? `<div class="cards">${ls.map(loadCard).join("")}</div>` : `<p class="muted">${t("No loads on this day.")}</p>`}
     ${R.per.some(p => p.rows.length) ? `<h2>${t("Taken, sold and returned")}</h2><table class="tbl stack"><thead><tr><th>${t("Driver")}</th><th>${t("Item")}</th><th class="num">${t("Taken")}</th><th class="num">${t("Sold")}</th><th class="num">${t("Returned")}</th><th class="num">${t("Difference")}</th></tr></thead><tbody>
       ${R.per.flatMap(p => p.rows.map(r => `<tr class="${r.diff ? "flag" : ""}"><td>${esc((S.get("drivers", p.driverId) || {}).name || "?")}</td><td>${esc(r.item.name)}</td><td class="num">${r.iss}</td><td class="num">${r.sold}</td><td class="num">${r.ret}</td><td class="num">${r.diff == null ? `<small class="muted">${t("not returned yet")}</small>` : r.diff > 0 ? t("{n} missing", { n: r.diff }) : r.diff < 0 ? t("{n} extra", { n: -r.diff }) : "0 ✓"}</td></tr>`)).join("")}</tbody></table>` : ""}
@@ -1383,7 +1383,7 @@ function vanCard() {
   const today = S.all("loads").filter(l => l.driverId === user.id && l.date === S.today()), v = vanStock(user.id);
   if (!today.length && !items().length) return "";
   const left = Object.entries(v.left).filter(([, q]) => q);
-  return `<div class="card"><div class="card-h"><b>${t("Goods in your vehicle")}</b>${items().length ? `<button class="btn sm" data-act="loadreq">${t("Request a load")}</button>` : ""}</div>
+  return `<div class="card"><div class="card-h"><b>${t("Goods in your vehicle")} ${qh("d_goods")}</b>${items().length ? `<button class="btn sm" data-act="loadreq">${t("Request a load")}</button>` : ""}</div>
     ${today.map(l => `<p class="small"><span class="tag ${l.status}">${t(LOAD_ST[l.status] || l.status)}</span> ${esc(qtyTxt(l.issued || l.approved || l.requested))}</p>
       ${l.status === "issued" ? `<div class="note small">${t("The store issued these goods to you. Check them and confirm.")}<div class="btns"><button class="btn primary sm" data-act="loadgot" data-id="${esc(l.id)}">${t("I received them")}</button></div></div>` : ""}`).join("")}
     ${v.loaded ? `<p class="small"><b>${t("Left with you now")}:</b> ${left.length ? esc(left.map(([id, q]) => `${q} × ${itemName(id)}`).join(", ")) : t("nothing")}</p><p class="muted small">${t("Bring back what is left at the end of the day. The storekeeper counts it.")}</p>` : !today.length ? `<p class="muted small">${t("No load today.")}</p>` : ""}</div>`;
@@ -1437,7 +1437,7 @@ function odoCard() {
   const vid = myVehicle(), mine = S.all("odo").filter(o => o.driverId === user.id && o.date === S.today());
   const st = mine.find(o => o.kind === "start"), en = mine.find(o => o.kind === "end");
   const vs = S.all("vouchers").filter(x => x.driverId === user.id && x.status !== "filled");
-  return `<div class="card"><b>${t("Odometer and fuel")}</b>
+  return `<div class="card"><b>${t("Odometer and fuel")} ${qh("d_fuel")}</b>
     ${!vid ? `<p class="muted small">${t("No vehicle assigned today.")}</p>` : `
     <p class="small">${st ? `✓ ${t("Start of day: {k} km", { k: st.km })}` : `<span class="offtag">${t("Start-of-day reading missing")}</span>`}${en ? ` · ✓ ${t("End of day: {k} km", { k: en.km })}` : ""}</p>
     <div class="btns">${!st ? `<button class="btn primary sm" data-act="odo" data-k="start">${t("Start-of-day reading")}</button>` : !en ? `<button class="btn sm" data-act="odo" data-k="end">${t("End-of-day reading")}</button>` : ""}</div>`}
@@ -1520,7 +1520,7 @@ function fuelView() {
     <p class="muted">${t("Fuel is matched with the odometer: km per litre for each vehicle between fill-ups, compared with its usual rate. Big drops, odometer readings that go backwards, km driven after hours and fill-ups above the voucher are flagged.")}</p>
     <table class="tbl stack"><thead><tr><th>${t("Vehicle")}</th><th class="num">${t("Km driven")}</th><th class="num">${t("Litres")}</th><th class="num">${t("Km per litre")}</th><th class="num">${t("Usual")}</th><th class="num">${t("Fuel cost")}</th><th class="num">${t("Cost per km")}</th><th>${t("Warnings")}</th></tr></thead><tbody>
     ${F.map(f => `<tr class="${f.flags.length ? "flag" : ""}"><td><b>${esc(f.v.plate)}</b></td><td class="num">${f.kmOdo}</td><td class="num">${f.litres}</td><td class="num">${f.kmL ?? "—"}</td><td class="num">${f.avg ?? "—"}</td>${(c => `<td class="num">${c ? money(c, "USD") : "—"}</td><td class="num">${c && f.kmOdo ? money(Math.round(c / f.kmOdo * 100) / 100, "USD") : "—"}</td>`)(vs.filter(x => x.vehicleId === f.v.id).reduce((a, x) => a + (+((x.filled && x.filled.cost) || x.cost) || 0), 0))}<td>${f.flags.map(x => `<small class="offtag">⚑ ${esc(x)}</small>`).join("<br>") || `<small class="muted">${t("None")}</small>`}</td></tr>`).join("") || `<tr><td colspan="8" class="muted">${t("No readings yet.")}</td></tr>`}</tbody></table>
-    <h2>${t("Fuel vouchers")} <span class="count">${vs.length}</span></h2>
+    <h2>${t("Fuel vouchers")} <span class="count">${vs.length}</span> ${qh("s_voucher")}</h2>
     <table class="tbl stack"><thead><tr><th>${t("Voucher")}</th><th>${t("Date")}</th><th>${t("Driver")}</th><th>${t("Vehicle")}</th><th class="num">${t("Litres")}</th><th class="num">${t("Cost")}</th><th>${t("Station")}</th><th>${t("Status")}</th><th>${t("Issued by")}</th></tr></thead><tbody>
     ${vs.map(x => `<tr class="${x.filled && +x.filled.litres > +x.litres + 0.5 ? "flag" : ""}"><td><b>${esc(x.no)}</b>${x.type === "direct" ? `<br><small>${t("direct approval")}</small>` : ""}</td><td>${esc(x.date)}</td><td>${dn(x.driverId)}</td><td>${pl(x.vehicleId)}</td><td class="num">${esc(x.litres)}${x.fuel ? `<br><small>${t(FUELS[x.fuel] || x.fuel)}</small>` : ""}</td><td class="num">${x.price ? `${money((x.filled && x.filled.cost) || x.cost, "USD")}<br><small>${money(x.price, "USD")}/L</small>` : "—"}</td><td>${esc(x.station || "—")}</td>
       <td>${x.status === "filled" ? `✓ ${esc(x.filled.litres)} L · ${esc(x.filled.km)} km<br><button class="btn ghost sm" data-act="photo" data-id="slip-${esc(x.filled.odoId)}" data-title="${t("Slip")} ${esc(x.no)}">${t("Slip")}</button> <button class="btn ghost sm" data-act="photo" data-id="odo-${esc(x.filled.odoId)}" data-title="${t("Odometer")} ${esc(x.no)}">${t("Odometer")}</button>` : `<small class="offtag">${t("Not confirmed yet")}</small>`}</td><td>${esc(x.by || "")}</td></tr>`).join("") || `<tr><td colspan="9" class="muted">${t("No vouchers yet.")}</td></tr>`}</tbody></table>
@@ -1565,15 +1565,59 @@ const DOCS = [
   { f: "MSG_Driver_Guide.pdf", t: "Driver guide", d: "How to use the app every day, in Somali and English.", staff: "For the drivers, in Somali and English. Share it with them." },
   ...(C.MANUAL ? [{ f: C.MANUAL, t: "Management manual", d: "", staff: "How the office and management use the system.", only: "staff" }] : [])
 ];
+// Help centre: searchable answers (help.js), "Take me there", Ask the office, and the guides to download
+const helpMgmt = () => !!user && ["admin", "office", "manager", "viewer"].includes(user.role);
+const myUid = () => { const u = S.me(); return u === "demo" ? "demo-" + (user.id || user.role) : u; };   // the test copy has one shared id
+const STORE_HELP = ["s_item", "s_stock", "s_load", "s_return", "s_guides"];
+const helpTxt = x => esc(x).replace(/\[\[(.+?)\]\]/g, (m, k) => `<b>${esc(t(k.replace(/&amp;/g, "&").replace(/&#39;/g, "'")))}</b>`);
+const helpPlain = x => String(x || "").replace(/\[\[(.+?)\]\]/g, (m, k) => k + " " + t(k));
+const norm = x => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’`]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+function helpList() { const r = user.role, d = r === "driver";
+  return (window.HELP || []).filter(h => d ? h.who === "d" : r === "store" ? STORE_HELP.includes(h.id) : h.who === "s"); }
+function helpFind(q) { const words = norm(q).split(" ").filter(w => w.length > 1); const L = helpList(); if (!words.length) return L;
+  return L.map(h => { const top = norm(h.q.en + " " + h.q.so + " " + h.k), all = norm(helpPlain(h.a.en.join(" ")) + " " + helpPlain(h.a.so.join(" ")));
+    let sc = 0; words.forEach(w => { const st = w.slice(0, Math.max(3, w.length - 2)); if (top.includes(w)) sc += 3; else if (top.includes(st)) sc += 2; else if (all.includes(st)) sc += 1; });
+    return [sc, h]; }).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).map(x => x[1]); }
+function helpCard(h, open) { const L = T.lang === "so" ? "so" : "en", there = h.go && h.go.v !== "help" && NAV[user.role].some(([k]) => k === h.go.v);
+  return `<details class="faq" ${open ? "open" : ""}><summary>${esc(h.q[L])}</summary><ol>${h.a[L].map(x => `<li>${helpTxt(x)}</li>`).join("")}</ol>
+    ${there ? `<button class="btn sm" data-act="helpgo" data-id="${esc(h.id)}">${t("Take me there")} →</button>` : ""}</details>`; }
+let helpQ = "";
 function helpView() {
-  const drv = user.role === "driver";
-  const host = NATIVE ? "https://msg-route-fleet.firebaseapp.com" : "";
-  const list = DOCS.filter(x => !(drv && x.only === "staff"));
-  $("#main").innerHTML = `<div class="page narrow"><h1>${t(drv ? "Guide" : "Guides")}</h1>
-  ${list.map(x => `<div class="card"><h3>${t(x.t)}</h3><p class="muted">${t(drv ? x.d : x.staff)}</p>
-    <a class="btn primary" href="${host}/docs/${x.f}"${NATIVE ? "" : ` target="_blank" rel="noopener" download="${x.f}"`}>${t("Download")}</a></div>`).join("")}
-  ${drv ? `<p class="muted">${t("A problem? Contact the MSG office.")}</p>` : ""}</div>`;
+  const drv = user.role === "driver", staff = helpMgmt(), host = NATIVE ? "https://msg-route-fleet.firebaseapp.com" : "";
+  const docs = DOCS.filter(x => !(drv && x.only === "staff")), mine = S.all("help").filter(x => x.uid === myUid()).sort((a, b) => b.at - a.at);
+  const team = staff ? S.all("help").filter(x => x.uid !== myUid()).sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || b.at - a.at) : [];
+  try { localStorage.setItem("msg-help-seen-" + myUid(), String(Date.now())); } catch (e) {}
+  const found = helpFind(helpQ);
+  $("#main").innerHTML = `<div class="page narrow"><h1>${t(drv ? "Help" : "Help & guides")}</h1>
+  <input id="hq" class="hsearch" type="search" placeholder="${t("Type your question, e.g. how do I add a shop")}" value="${esc(helpQ)}">
+  <div id="hres">${found.length ? found.map((h, i) => helpCard(h, helpQ && i === 0)).join("") : `<p class="muted">${t("No answer found. Try other words, or ask the office below.")}</p>`}</div>
+  ${team.length ? `<h2>${t("Questions from the team")} <span class="count">${team.filter(x => x.status === "open").length}</span></h2>${team.map(x => `<div class="card hq ${x.status === "open" ? "open" : ""}">
+     <p><b>${esc(x.name || "?")}</b> <small class="muted">${esc(t(ROLE[x.role] || (x.role === "driver" ? "Driver" : x.role || "")))} · ${esc(new Date(x.at).toLocaleString(T.lang === "so" ? "so-SO" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</small></p><p>${esc(x.q)}</p>
+     ${x.reply ? `<p class="ans"><b>${t("Answer")}</b> (${esc(nm(x.replyBy) || "")}): ${esc(x.reply)}</p>` : `<form class="form hrep" data-id="${esc(x.id)}"><textarea name="r" rows="2" required placeholder="${t("Write the answer")}"></textarea><div class="btns"><span></span><button class="btn primary sm">${t("Send answer")}</button></div></form>`}</div>`).join("")}` : ""}
+  <h2>${t("Ask the office")}</h2><p class="muted small">${t("Didn't find the answer? Write your question and the office will answer here.")}</p>
+  <form id="hask" class="form"><textarea name="q" rows="3" required maxlength="900" placeholder="${t("Your question")}"></textarea><div class="btns"><span></span><button class="btn primary">${t("Send question")}</button></div></form>
+  ${mine.length ? `<h3>${t("Your questions")}</h3>${mine.map(x => `<div class="card hq"><p>${esc(x.q)}</p>${x.reply ? `<p class="ans"><b>${t("Answer")}</b> (${esc(nm(x.replyBy) || "")}): ${esc(x.reply)}</p>` : `<p class="muted small">${t("Waiting for an answer")}</p>`}</div>`).join("")}` : ""}
+  <h2>${t(drv ? "Guide" : "Guides")}</h2>
+  ${docs.map(x => `<div class="card"><h3>${t(x.t)}</h3><p class="muted">${t(drv ? x.d : x.staff)}</p>
+    <a class="btn primary" href="${host}/docs/${x.f}"${NATIVE ? "" : ` target="_blank" rel="noopener" download="${x.f}"`}>${t("Download")}</a></div>`).join("")}</div>`;
+  const inp = $("#hq"); inp.oninput = () => { helpQ = inp.value; const f = helpFind(helpQ); $("#hres").innerHTML = f.length ? f.map((h, i) => helpCard(h, helpQ && i === 0)).join("") : `<p class="muted">${t("No answer found. Try other words, or ask the office below.")}</p>`; };
+  $("#hask").onsubmit = e => { e.preventDefault(); const q = new FormData(e.target).get("q").trim(); if (!q) return;
+    S.upsert("help", { uid: myUid(), name: user.name || "", role: user.role, driverId: user.driverId || null, q, at: Date.now(), status: "open" }); toast(t("Question sent to the office")); VIEWS.help(); };
+  document.querySelectorAll(".hrep").forEach(f => f.onsubmit = e => { e.preventDefault(); const r = new FormData(f).get("r").trim(); if (!r) return;
+    S.upsert("help", { id: f.dataset.id, reply: r, replyBy: user.name || "", replyAt: Date.now(), status: "answered" }); toast(t("Answer sent")); VIEWS.help(); });
 }
+function helpGo(id) { const h = (window.HELP || []).find(x => x.id === id); if (!h || !h.go) return; go(h.go.v);
+  if (h.go.a) setTimeout(() => { const b = $(`#main [data-act="${h.go.a}"]`); if (b) b.click(); }, 400); }
+function helpPop(id) { const h = (window.HELP || []).find(x => x.id === id); if (!h) return; const L = T.lang === "so" ? "so" : "en";
+  // its own overlay, so a form that is open underneath (e.g. the visit) is kept
+  let o = $("#hpop"); if (o) o.remove(); o = document.createElement("div"); o.id = "hpop";
+  o.innerHTML = `<div class="hpbox"><h3>${esc(h.q[L])}</h3><ol class="faqpop">${h.a[L].map(x => `<li>${helpTxt(x)}</li>`).join("")}</ol><div class="btns"><span></span><button type="button" class="btn primary" id="hpok">${t("OK")}</button></div></div>`;
+  document.body.appendChild(o); const shut = () => o.remove(); $("#hpok").onclick = shut; o.onclick = e => { if (e.target === o) shut(); }; }
+const qh = id => `<button type="button" class="qh" data-act="helpq" data-id="${id}" title="${t("Help")}" aria-label="${t("Help")}">?</button>`;
+// a note when there is something new on the help page: questions waiting (office) or new answers (everyone)
+function helpNote() { let seen = 0; try { seen = +localStorage.getItem("msg-help-seen-" + myUid()) || 0; } catch (e) {}
+  const all = S.all("help"), ans = all.filter(x => x.uid === myUid() && x.replyAt && x.replyAt > seen).length, open = helpMgmt() ? all.filter(x => x.status === "open" && x.uid !== myUid()).length : 0;
+  return ans ? `<p class="note"><a href="#help">${t("The office answered your question. Open Help.")}</a></p>` : open ? `<p class="note"><a href="#help">${t("{n} questions from the team waiting for an answer", { n: open })}</a></p>` : ""; }
 
 const VIEWS = { store: storeView, fuel: fuelView, staff: staffView, map: mapView, today: todayView, shops: shopsView, routes: routesView, team: teamView, visits: visitsView, reports: reportsView, settings: settingsView, help: helpView, history: historyView, myroute: myRouteView };
 document.addEventListener("click", async e => {
@@ -1644,6 +1688,8 @@ document.addEventListener("click", async e => {
     case "locsettings": await Track.fix(); break;
     case "setrate": rateForm(); break;
     case "histopen": histOpen(b.dataset.col, id); break;
+    case "helpgo": helpGo(id); break;
+    case "helpq": helpPop(id); break;
     case "setfuel": fuelPriceForm(); break;
     case "closeday": closeDayForm(); break;
     case "additem": itemForm(); break;

@@ -98,6 +98,13 @@ service cloud.firestore {
     // free-plan usage figures, written by the evening report job
     match /meta/usage { allow read: if isAdmin(); }
     // store items: fixed prices set by the office; stock on hand moves with each store movement
+    // Help questions: anyone signed in asks (as himself); office and management read all and answer; others read their own
+    match /help/{id} {
+      allow read: if canView() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.q is string && request.resource.data.q.size() <= 1000 && request.resource.data.status == 'open';
+      allow update: if canView() && changed().hasOnly(['reply', 'replyBy', 'replyAt', 'status']);
+      allow delete: if isAdmin();
+    }
     match /items/{id} {
       allow read: if signedIn();
       allow create, update: if isStaff();

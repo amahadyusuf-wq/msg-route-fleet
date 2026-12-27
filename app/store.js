@@ -4,7 +4,7 @@
 //   cloud – Firebase Auth + Firestore (shared live data, secure logins, offline cache)
 (function () {
   const C = window.MSG_CONFIG;
-  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers", "items", "stock", "loads", "vouchers", "odo", "revisits", "rates", "fuelprices", "closes"];
+  const COLS = ["vehicles", "drivers", "shops", "routes", "visits", "positions", "tracks", "handovers", "items", "stock", "loads", "vouchers", "odo", "revisits", "rates", "fuelprices", "closes", "help"];
   const NEWC = ["items", "stock", "loads", "vouchers", "odo", "revisits", "rates"];
   const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
   const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
@@ -154,6 +154,7 @@
       const from = new Date(Date.now() - (C.HISTORY_DAYS || 120) * 864e5).toISOString().slice(0, 10);
       ["shops", "drivers", "vehicles", "items", "rates"].forEach(n => listen(n, c(n)));
       if (profile.role === "store") {
+        listen("help", c("help").where("uid", "==", auth.currentUser.uid));
         listen("loads", c("loads").where("date", ">=", from));
         listen("stock", c("stock").where("date", ">=", from));
         listen("visits", c("visits").where("date", ">=", new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)));
@@ -161,10 +162,12 @@
         if (profile.role === "admin") { listen("users", c("users")); listen("devices", c("devices")); }
         ["routes", "visits", "handovers", "loads", "stock", "vouchers", "odo", "revisits", "closes"].forEach(n => listen(n, c(n).where("date", ">=", from)));
         listen("fuelprices", c("fuelprices"));
+        listen("help", c("help"));
         listen("positions", c("positions"));
         listen("tracks", c("tracks").where("date", "==", today()));
       } else {
         ["routes", "visits", "handovers", "loads", "vouchers", "odo", "revisits"].forEach(n => listen(n, c(n).where("driverId", "==", profile.driverId)));
+        listen("help", c("help").where("uid", "==", auth.currentUser.uid));
         unsubs.push(c("positions").doc(profile.driverId).onSnapshot(d => { db.positions = d.exists ? [{ id: d.id, ...d.data() }] : []; emit(); }, () => {}));
       }
     }
