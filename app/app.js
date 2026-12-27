@@ -1294,7 +1294,7 @@ function loadCard(l) {
 }
 function itemForm(i = {}) {
   modal(`<h2>${i.id ? t("Edit item") : t("New item")}</h2><form id="f" class="form">
-    <label>${t("Brand")}<input name="brand" value="${esc(i.brand || "")}"><small class="hint">${t("The make of the product, e.g. Coca-Cola. Leave empty if none.")}</small></label>
+    <label>${t("Brand")}<input name="brand" value="${esc(i.brand || "")}"><small class="hint">${t("The brand name of the product. Leave empty if none.")}</small></label>
     <label>${t("Item name")}<input name="name" required value="${esc(i.name)}"><small class="hint">${t("What the product is, with its size, e.g. Soda 330 ml.")}</small></label>
     <div class="row"><label>${t("Unit")}<select name="unit">${["carton", "box", "piece"].map(u => `<option value="${u}" ${u === i.unit ? "selected" : ""}>${t(u[0].toUpperCase() + u.slice(1))}</option>`).join("")}</select><small class="hint">${t("How it is counted, loaded and sold.")}</small></label>
     <label>${t("Pieces per unit")}<input name="per" type="number" min="0" step="1" value="${esc(i.per ?? "")}"><small class="hint">${t("How many pieces are in one carton or box, e.g. 24.")}</small></label></div>

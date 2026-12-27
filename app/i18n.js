@@ -432,7 +432,7 @@
     "Any time": "Goor kasta",
     "{a} and {b}": "{a} iyo {b}",
     "Brand": "Brand-ka",
-    "The make of the product, e.g. Coca-Cola. Leave empty if none.": "Shirkadda samaysay alaabta, tusaale Coca-Cola. Ka tag haddii aanu lahayn.",
+    "The brand name of the product. Leave empty if none.": "Magaca brand-ka alaabta. Ka tag haddii aanu lahayn.",
     "What the product is, with its size, e.g. Soda 330 ml.": "Waxa alaabtu tahay iyo cabbirkeeda, tusaale Soda 330 ml.",
     "How it is counted, loaded and sold.": "Sida loo tiriyo, loo raro oo loo iibiyo.",
     "How many pieces are in one carton or box, e.g. 24.": "Inta xabbo ee ku jirta hal kartoon ama sanduuq, tusaale 24.",
