@@ -84,7 +84,7 @@ const NAV = {
 };
 function start() {
   $("#login").hidden = true; $("#app").hidden = false;
-  $("#whoName").textContent = user.name; $("#langTop").innerHTML = langButton() + themeButton();
+  $("#whoName").textContent = user.name; $("#langTop").innerHTML = langButton() + themeButton(); $("#logout").title = user.name || "";
   $("#logout").textContent = t("Sign out");
   $("#nav").innerHTML = NAV[user.role].map(([k, l]) => `<a href="#${k}" data-v="${k}">${t(l)}</a>`).join("");
   go(fresh ? "" : location.hash.slice(1)); fresh = false;

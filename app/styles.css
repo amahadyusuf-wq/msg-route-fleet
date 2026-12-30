@@ -184,3 +184,8 @@ html[data-theme=dark] .leaflet-bar a{background:var(--card);color:var(--ink);bor
 html[data-theme=dark] a{color:#ff8a8f}html[data-theme=dark] .top a,html[data-theme=dark] .btn{color:inherit}html[data-theme=dark] .top nav a{color:#c9d2db}html[data-theme=dark] .top nav a.on{color:#fff}
 .theme{font-size:15px;min-width:36px}
 html[data-theme=dark] .top,html[data-theme=dark] .toast{background:var(--hdr);color:#fff}html[data-theme=dark] .login{background-color:var(--hdr)}html[data-theme=dark] .toast{border:1px solid var(--line)}
+/* header on phones: logo, name and buttons on one line */
+.who{flex-wrap:nowrap}.who .theme{padding:5px 8px;min-width:34px}
+#whoName{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:560px){.top{padding:8px 10px}.top .brand b{font-size:15px}.who{gap:4px}.who .btn.sm{padding:4px 8px;min-height:32px;font-size:12px}#whoName{display:none}}
+@media(max-width:360px){.top .brand b{display:none}}
