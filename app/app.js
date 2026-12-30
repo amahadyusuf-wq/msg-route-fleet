@@ -26,17 +26,22 @@ const KIND = { sale: "Sale (van sale)", delivery: "Delivery of an order", collec
 const isStaff = () => !!user && user.role !== "driver", isAdminRole = () => !!user && user.role === "admin";
 const canEdit = () => !!user && ["admin", "office", "manager"].includes(user.role);
 const ROLE = { admin: "Admin", manager: "Manager", office: "Office", store: "Storekeeper", viewer: "Viewer (management)" };
-const VIEWER_OK = ["lang", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "histopen", "helpgo", "helpq", "savepdf", "rpshow", "rpclear", "rpplay"];
+const VIEWER_OK = ["lang", "theme", "close", "focus", "csv", "photo", "printrep", "rprev", "rnext", "histmore", "histload", "histopen", "helpgo", "helpq", "savepdf", "rpshow", "rpclear", "rpplay"];
 const active = s => !s.status || s.status === "active";
 const hasLoc = s => s && s.lat != null && s.lng != null && s.lat !== "" && s.lng !== "";
 let fresh = false, user = null, view = null, date = S.today(), map = null, addMode = false;
 
 /* ---------- LANGUAGE ---------- */
 function langButton() { return `<button class="btn ghost sm lang" data-act="lang">${T.lang === "so" ? "English" : "Soomaali"}</button>`; }
+// Dark mode: follows the phone's setting until the person chooses; the choice is kept on this phone or computer
+const themeNow = () => { let v = null; try { v = localStorage.getItem("msg-theme"); } catch (e) {} return v || (matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); };
+const applyTheme = () => { const d = themeNow(); document.documentElement.setAttribute("data-theme", d); const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = d === "dark" ? "#0b0f14" : "#23262b"; };
+applyTheme();
+function themeButton() { const d = themeNow() === "dark"; return `<button class="btn ghost sm theme" data-act="theme" title="${t(d ? "Light mode" : "Dark mode")}" aria-label="${t(d ? "Light mode" : "Dark mode")}">${d ? "☀️" : "🌙"}</button>`; }
 function applyStatic() {
   document.documentElement.lang = T.lang;
   document.querySelectorAll("[data-t]").forEach(el => el.textContent = t(el.dataset.t));
-  $("#langLogin").innerHTML = langButton();
+  $("#langLogin").innerHTML = langButton() + themeButton();
   const dl = $("#dlApp"); if (dl) { dl.hidden = NATIVE; dl.href = C.APK_URL; }
 }
 
@@ -79,7 +84,7 @@ const NAV = {
 };
 function start() {
   $("#login").hidden = true; $("#app").hidden = false;
-  $("#whoName").textContent = user.name; $("#langTop").innerHTML = langButton();
+  $("#whoName").textContent = user.name; $("#langTop").innerHTML = langButton() + themeButton();
   $("#logout").textContent = t("Sign out");
   $("#nav").innerHTML = NAV[user.role].map(([k, l]) => `<a href="#${k}" data-v="${k}">${t(l)}</a>`).join("");
   go(fresh ? "" : location.hash.slice(1)); fresh = false;
@@ -1628,6 +1633,7 @@ document.addEventListener("click", async e => {
   e.preventDefault();
   switch (a) {
     case "lang": T.set(T.lang === "so" ? "en" : "so"); if (user) start(); else renderLogin(); break;
+    case "theme": try { localStorage.setItem("msg-theme", themeNow() === "dark" ? "light" : "dark"); } catch (e) {} applyTheme(); document.querySelectorAll("[data-act=theme]").forEach(x => x.outerHTML = themeButton()); break;
     case "close": closeModal(); break;
     case "addshop": shopForm(); break;
     case "editshop": shopForm(S.get("shops", id)); break;

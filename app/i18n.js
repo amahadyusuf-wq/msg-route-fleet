@@ -638,6 +638,8 @@
     "Carton": "Kartoon",
     "Box": "Sanduuq",
     "Piece": "Xabbo",
+    "Dark mode": "Habka mugdiga",
+    "Light mode": "Habka iftiinka",
     "Now": "Hadda",
     "Open": "Fur",
     "deleted": "waa la tirtiray",
